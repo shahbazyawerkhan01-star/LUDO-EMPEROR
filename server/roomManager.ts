@@ -52,6 +52,8 @@ export interface RoomSeat {
   personality: 'Strategist' | 'Confidante' | 'Rival' | 'Rideordie';
   gender: 'male' | 'female';
   wish: [number, number];
+  wishSet: boolean;
+  wishRollsRemaining: number;
   wishUsed: boolean;
   lastChatTime: number;
   lastVoiceTime: number;
@@ -405,6 +407,8 @@ export class RoomManager {
           personality: defaults[i].personality,
           gender: defaults[i].gender,
           wish: [6, 5],
+          wishSet: false,
+          wishRollsRemaining: 0,
           wishUsed: false,
           lastChatTime: 0,
           lastVoiceTime: 0,
@@ -595,11 +599,23 @@ export class RoomManager {
     const seat = room.seats[seatIdx];
     let [d1, d2] = rollDicePair(this.rng);
 
-    if (useWish && seat && !seat.wishUsed && !seat.isAI && !seat.tempBotTakeover && !m.turnAutoPlay) {
+    const canUseWishNow =
+      useWish &&
+      !!seat &&
+      seat.wishSet &&
+      seat.wishRollsRemaining === 0 &&
+      !seat.wishUsed &&
+      !seat.isAI &&
+      !seat.tempBotTakeover &&
+      !m.turnAutoPlay;
+
+    if (canUseWishNow && seat) {
       const [w1, w2] = this.sanitizeWish(seat.wish);
       d1 = w1;
       d2 = w2;
       seat.wishUsed = true;
+    } else if (seat && seat.wishSet && !seat.wishUsed && seat.wishRollsRemaining > 0) {
+      seat.wishRollsRemaining = Math.max(0, seat.wishRollsRemaining - 1);
     }
 
     m.dice = [d1, d2];
@@ -638,7 +654,7 @@ export class RoomManager {
       player: seatIdx,
       isLucky7: lucky7.applied,
       isAutoPlay: m.turnAutoPlay,
-      usedWish: useWish && !!seat?.wishUsed,
+      usedWish: canUseWishNow && !!seat?.wishUsed,
       actionSeq: rollSeq,
       serverTime: Date.now(),
       messageCount: ++room.messageCount,
@@ -1236,6 +1252,8 @@ export class RoomManager {
               personality: defaults[0].personality,
               gender: 'male',
               wish,
+              wishSet: false,
+              wishRollsRemaining: 0,
               wishUsed: false,
               lastChatTime: 0,
               lastVoiceTime: 0,
@@ -1367,6 +1385,8 @@ export class RoomManager {
           personality: defaults[claimedSlot].personality,
           gender: defaults[claimedSlot].gender,
           wish: this.sanitizeWish(payload?.wish),
+          wishSet: false,
+          wishRollsRemaining: 0,
           wishUsed: false,
           lastChatTime: 0,
           lastVoiceTime: 0,
@@ -1511,12 +1531,25 @@ export class RoomManager {
       this.broadcastRoom(auth.room);
     });
 
-    socket.on('ludo:update_wish', (payload) => {
+    socket.on('ludo:update_wish', (payload, callback) => {
       const auth = this.verifySender(socket, payload?.token);
-      if (!auth || auth.room.started) return;
+      if (!auth || auth.room.matchEnded || auth.seat.wishUsed) {
+        callback?.({ success: false, error: 'Wish is locked for this match.' });
+        return;
+      }
       auth.seat.wish = this.sanitizeWish(payload?.wish);
+      if (auth.room.started) {
+        auth.seat.wishSet = true;
+        auth.seat.wishRollsRemaining = 4;
+      }
       auth.room.lastActivity = Date.now();
       this.broadcastRoom(auth.room);
+      callback?.({
+        success: true,
+        wish: auth.seat.wish,
+        wishSet: auth.seat.wishSet,
+        wishRollsRemaining: auth.seat.wishRollsRemaining,
+      });
     });
 
     socket.on('ludo:update_name', (payload, callback) => {
@@ -1574,6 +1607,8 @@ export class RoomManager {
             personality: defaults[i].personality,
             gender: defaults[i].gender,
             wish: [6, 5],
+            wishSet: false,
+            wishRollsRemaining: 0,
             wishUsed: false,
             lastChatTime: 0,
             lastVoiceTime: 0,
@@ -1581,6 +1616,8 @@ export class RoomManager {
             lastActionTime: 0,
           };
         } else {
+          room.seats[i].wishSet = false;
+          room.seats[i].wishRollsRemaining = 0;
           room.seats[i].wishUsed = false;
         }
       }

@@ -496,6 +496,8 @@ export class LudoScene {
   private callbacks: SceneCallbacks;
   private destroyed = false;
   private initialized = false;
+  private paused = false;
+  private pausedAtMs = 0;
 
   private static readonly BOARD_TEX_HALF = 460;
   private static readonly BOARD_TEX_SIZE = 920;
@@ -1454,11 +1456,11 @@ export class LudoScene {
         tilt,
       };
     } else {
-      // Portrait layout (720x1280 — mobile & tablet): tucked up cleanly under raised #title
+      // Portrait layout (720x1280 — mobile & tablet): centered below timer with >=160px clearance from top #ad-banner
       this.boardAnchor = {
         x: w * 0.5,
-        y: h * (444 / 1280),
-        scale: Math.min(w / 720, h / 1280) * 0.86,
+        y: h * (612 / 1280),
+        scale: Math.min(w / 720, h / 1280) * 0.95,
         tilt,
       };
     }
@@ -1996,8 +1998,30 @@ export class LudoScene {
     }
   }
 
+  public setPaused(paused: boolean): void {
+    if (this.paused === paused) return;
+    const now = Date.now();
+    if (paused) {
+      this.paused = true;
+      this.pausedAtMs = now;
+    } else {
+      const deltaMs = this.pausedAtMs > 0 ? Math.max(0, now - this.pausedAtMs) : 0;
+      this.paused = false;
+      this.pausedAtMs = 0;
+      if (deltaMs > 0) {
+        if (this.flyStartMs > 0) this.flyStartMs += deltaMs;
+        for (const row of this.animPawns) {
+          for (const ap of row) {
+            if (ap.revUntil > 0) ap.revUntil += deltaMs;
+            if (ap.celebrateUntil > 0) ap.celebrateUntil += deltaMs;
+          }
+        }
+      }
+    }
+  }
+
   private updateFrame(delta: number): void {
-    if (!this.snapshot || this.destroyed) return;
+    if (!this.snapshot || this.destroyed || this.paused) return;
 
     const tiltDiff = this.targetTiltDeg - this.currentTiltDeg;
     if (Math.abs(tiltDiff) > 0.05) {

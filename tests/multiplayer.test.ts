@@ -1195,4 +1195,124 @@ test('Online multiplayer allows dieIndex combined sprints (e.g. 6+5=11) on multi
   }
 });
 
+test('Online multiplayer enforces Wish 4-roll delay, wish change reset, and 1x No More Wish lock', async () => {
+  const { server, io, roomManager } = createLudoCoreServer({
+    rootDir: path.resolve(process.cwd()),
+    roomOptions: {
+      rng: createFixedDiceRng([2, 3]),
+      tickIntervalMs: 50,
+      turnPassDelayMs: 60,
+    },
+  });
+
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const baseUrl = `http://127.0.0.1:${address.port}`;
+
+  let hostSock: ClientSocket | null = null;
+  let guestSock: ClientSocket | null = null;
+
+  try {
+    hostSock = ioClient(baseUrl, { transports: ['websocket'] });
+    guestSock = ioClient(baseUrl, { transports: ['websocket'] });
+    await Promise.all([
+      new Promise<void>((r) => hostSock!.on('connect', () => r())),
+      new Promise<void>((r) => guestSock!.on('connect', () => r())),
+    ]);
+
+    const createRes = await emitAck(hostSock, 'ludo:create_room', {
+      hostName: 'HostWish',
+      timerConfig: { enabled: false, duration: 30 },
+    });
+    await emitAck(guestSock, 'ludo:join_room', {
+      roomCode: createRes.roomCode,
+      playerName: 'GuestWish',
+    });
+    await emitAck(hostSock, 'ludo:start_match', { token: createRes.playerToken });
+
+    const room = roomManager.getInternalRoomForTest(createRes.roomCode);
+    assert.ok(room && room.match);
+    assert.equal(room.seats[0].wishSet, false);
+    assert.equal(room.seats[0].wishRollsRemaining, 0);
+
+    // Setting Wish during match starts 4-roll delay (6,6 sanitizes to 6,5)
+    const setAck = await emitAck(hostSock, 'ludo:update_wish', {
+      token: createRes.playerToken,
+      wish: [6, 6],
+    });
+    assert.equal(setAck.success, true);
+    assert.equal(room.seats[0].wishSet, true);
+    assert.equal(room.seats[0].wishRollsRemaining, 4);
+    assert.deepEqual(room.seats[0].wish, [6, 5]);
+
+    // Roll 1 with useWish=true while countdown=4: ignored and decrements to 3
+    room.match.currentPlayer = 0;
+    room.match.hasRolled = false;
+    room.seats[0].lastActionTime = 0;
+    const earlyAck = await emitAck(hostSock, 'ludo:roll_dice', {
+      token: createRes.playerToken,
+      useWish: true,
+      clientActionId: 'wish-early-1',
+    });
+    assert.equal(earlyAck.success, true);
+    assert.deepEqual(room.match.dice, [2, 3]);
+    assert.equal(room.seats[0].wishRollsRemaining, 3);
+    assert.equal(room.seats[0].wishUsed, false);
+
+    // Changing Wish resets countdown back to 4
+    const changeAck = await emitAck(hostSock, 'ludo:update_wish', {
+      token: createRes.playerToken,
+      wish: [5, 4],
+    });
+    assert.equal(changeAck.success, true);
+    assert.equal(room.seats[0].wishRollsRemaining, 4);
+    assert.deepEqual(room.seats[0].wish, [5, 4]);
+
+    // Burn 4 rolls down to 0
+    for (let i = 0; i < 4; i++) {
+      room.match.currentPlayer = 0;
+      room.match.hasRolled = false;
+      room.match.movesAvailable = [];
+      room.seats[0].lastActionTime = 0;
+      const burnAck = await emitAck(hostSock, 'ludo:roll_dice', {
+        token: createRes.playerToken,
+        useWish: false,
+        clientActionId: `wish-burn-${i}`,
+      });
+      assert.equal(burnAck.success, true);
+    }
+    assert.equal(room.seats[0].wishRollsRemaining, 0);
+    assert.equal(room.seats[0].wishUsed, false);
+
+    // Now rolling with useWish=true grants [5, 4] and locks wishUsed=true
+    room.match.currentPlayer = 0;
+    room.match.hasRolled = false;
+    room.match.movesAvailable = [];
+    room.seats[0].lastActionTime = 0;
+    const grantAck = await emitAck(hostSock, 'ludo:roll_dice', {
+      token: createRes.playerToken,
+      useWish: true,
+      clientActionId: 'wish-grant',
+    });
+    assert.equal(grantAck.success, true);
+    assert.deepEqual(room.match.dice, [5, 4]);
+    assert.equal(room.seats[0].wishUsed, true);
+
+    // Further wish changes are rejected once wishUsed=true ("No More Wish")
+    const lockedAck = await emitAck(hostSock, 'ludo:update_wish', {
+      token: createRes.playerToken,
+      wish: [3, 2],
+    });
+    assert.equal(lockedAck.success, false);
+  } finally {
+    hostSock?.disconnect();
+    guestSock?.disconnect();
+    roomManager.dispose();
+    io.close();
+    await new Promise<void>((r) => server.close(() => r()));
+  }
+});
+
+
 

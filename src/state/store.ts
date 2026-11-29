@@ -17,6 +17,7 @@ import {
   getPlayerRankings,
   isMovePartOfCaptureSequence,
   pickBestAIMove,
+  previewMoveCapturedVictims,
   resolvePawnTapMove,
   rollDicePair,
   shouldPromptGulChoice,
@@ -45,6 +46,16 @@ import {
   type CharacterArchetypeId,
 } from '../game/characterTokens';
 import { sfx } from '../game/sfx';
+import { preloadInterstitialAd, preloadRewardedAd, showRewardedAd } from '../sdk/adService';
+import {
+  claimDailyReward,
+  isItemUnlocked,
+  loadProgression,
+  recordBonusAdProgress,
+  unlockSpecificItem,
+  type ProgressionState,
+  type UnlockCategory,
+} from '../sdk/progression';
 import { getDefaultWinStats, runSdk, type SavedPreferences, type WinStats } from '../sdk/runSdk';
 import { translate } from '../i18n';
 
@@ -56,19 +67,37 @@ function revokeAudioUrl(url?: string): void {
 }
 
 export type ScreenMode = 'menu' | 'setup' | 'playing';
+export const MAX_PENALTY_SAVES_PER_MATCH = 2;
+
 export type ActiveModal =
   | null
   | 'settings'
   | 'music'
   | 'howto'
   | 'wish'
+  | 'wishChoice'
   | 'profile'
   | 'lobby'
   | 'chat'
   | 'coachSkip'
+  | 'penaltySave'
   | 'gulPass'
+  | 'paused'
+  | 'saveToken'
   | 'victory'
   | 'tournamentRules';
+
+export interface PendingSaveTokenState {
+  moverIdx: number;
+  pawnIdx: number;
+  steps: number;
+  dieIdx: number | 'combined';
+  bypassPrompts: boolean;
+  victimSeat: number;
+  victimName: string;
+  secondsLeft: number;
+  protectedSeats: number[];
+}
 
 export type ChatMessageKind = 'text' | 'voice' | 'whisper_in' | 'whisper_out' | 'whisper_notice';
 
@@ -99,6 +128,8 @@ export interface RoomSeatPublic {
   personality: PlayerConfig['personality'];
   gender: 'male' | 'female';
   wish: [number, number];
+  wishSet?: boolean;
+  wishRollsRemaining?: number;
   wishUsed: boolean;
 }
 
@@ -162,7 +193,15 @@ export interface GameStoreState {
   playerStats: PlayerStats[];
   turnSecondsLeft: number;
   turnAutoPlay: boolean;
+  wishSetThisMatch: boolean[];
+  wishRollsRemaining: number[];
   wishUsedThisMatch: boolean[];
+  isPaused: boolean;
+  adOverlayOpen: boolean;
+  saveTokenUsedThisMatch: boolean[];
+  pendingSaveToken: PendingSaveTokenState | null;
+  penaltySaveUsedThisMatch: number[];
+  progression: ProgressionState;
   rankings: RankingEntry[];
   winner: number | null;
   bannerText: string;
@@ -222,6 +261,8 @@ export interface GameStoreState {
   setActiveModal: (modal: ActiveModal) => void;
   openProfileModal: (seatIdx: number) => void;
   openWishModal: (seatIdx: number) => void;
+  openWishChoiceModal: (seatIdx?: number) => void;
+  setMatchWish: (seatIdx: number, wish: [number, number]) => void;
   showToast: (text: string) => void;
   updatePrefs: (patch: Partial<SavedPreferences>) => void;
   updatePlayer: (idx: number, patch: Partial<PlayerConfig>) => void;
@@ -235,19 +276,39 @@ export interface GameStoreState {
   // Local Match Flow
   startLocalMatch: (tournament: boolean) => void;
   exitMatchToMenu: () => void;
+  pauseLocalMatch: () => void;
+  resumeLocalMatch: () => void;
+  setAdOverlayOpen: (open: boolean) => void;
   rollLocalDice: (useWish?: boolean, fromAutoPlay?: boolean) => void;
   handleLocalPawnTap: (pIdx: number, pawnIdx: number) => void;
   handleLocalCombinedMove: (pIdx: number, pawnIdx: number) => void;
   handleLocalBaseTap: (pIdx: number) => void;
   attemptOnlineMoveWithCoachCheck: (pawnIdx: number, steps: number, dieIdx: number | 'combined') => boolean;
   confirmCoachSkipMove: () => void;
+  resolvePenaltySave: (choice: 'save' | 'accept') => void;
   confirmGulChoice: (choice: 'gul' | 'pass') => void;
+  resolveSaveToken: (choice: 'save' | 'accept') => void;
   tickLocalTimer: () => void;
   triggerReaction: (seatIdx: number, emoji: string) => void;
   speakPlayerText: (seatIdx: number, text: string) => void;
   toggleAiVoiceMute: () => void;
   toggleSeatMute: (seatIdx: number) => void;
   triggerAiLine: (seatIdx: number, event?: BanterEvent) => void;
+
+  // Daily Progression & Settings Unlocks
+  claimDailyRewardAction: () => {
+    claimed: boolean;
+    category?: UnlockCategory;
+    itemId?: string;
+    itemLabel?: string;
+  };
+  watchBonusProgressAdAction: () => void;
+  unlockSettingItemAction: (
+    category: UnlockCategory,
+    itemId: string,
+    itemLabel?: string,
+    equipOnUnlock?: boolean,
+  ) => void;
 
   // Network Sync Mutations
   setRoomJoined: (payload: {
@@ -342,6 +403,10 @@ let toastTimer: ReturnType<typeof setTimeout> | null = null;
 let aiTimeout: ReturnType<typeof setTimeout> | null = null;
 let passTimeout: ReturnType<typeof setTimeout> | null = null;
 let rollTimeout: ReturnType<typeof setTimeout> | null = null;
+let pendingRollFinalize: (() => void) | null = null;
+let pendingRollRemainingMs = 0;
+let rollStartedAt = 0;
+let pendingPassCallback: (() => void) | null = null;
 let banterTimers: Array<ReturnType<typeof setTimeout>> = [];
 let lastRoutineSpeechAt = 0;
 let lastSyncedDialogueKey = '';
@@ -362,38 +427,138 @@ function clearLocalTimers() {
     clearTimeout(rollTimeout);
     rollTimeout = null;
   }
+  pendingRollFinalize = null;
+  pendingRollRemainingMs = 0;
+  rollStartedAt = 0;
+  pendingPassCallback = null;
   banterTimers.forEach((t) => clearTimeout(t));
   banterTimers = [];
 }
 
-function shouldShowCaptureWarning(
-  st: Pick<GameStoreState, 'prefs' | 'winStats' | 'players' | 'pawns' | 'movesAvailable' | 'dice'>,
+function suspendLocalTimers() {
+  if (aiTimeout) {
+    clearTimeout(aiTimeout);
+    aiTimeout = null;
+  }
+  if (passTimeout) {
+    clearTimeout(passTimeout);
+    passTimeout = null;
+  }
+  if (rollTimeout) {
+    clearTimeout(rollTimeout);
+    rollTimeout = null;
+    if (pendingRollFinalize && rollStartedAt > 0) {
+      pendingRollRemainingMs = Math.max(120, pendingRollRemainingMs - (Date.now() - rollStartedAt));
+    }
+  }
+}
+
+type CaptureWarningDecision = 'none' | 'coachSkip' | 'penaltySave';
+
+function evaluateCaptureWarningDecision(
+  st: Pick<
+    GameStoreState,
+    | 'prefs'
+    | 'winStats'
+    | 'players'
+    | 'pawns'
+    | 'playerStats'
+    | 'movesAvailable'
+    | 'dice'
+    | 'isOnline'
+    | 'mySeat'
+    | 'penaltySaveUsedThisMatch'
+    | 'turnRequiredCaptures'
+    | 'turnCapturesMade'
+    | 'turnCandidatePawns'
+    | 'turnMidTurnMissedCandidates'
+    | 'turnCapturingPawns'
+  >,
   pIdx: number,
   pawnIdx: number,
   steps: number,
   dieIdx: number | 'combined',
-): boolean {
+): CaptureWarningDecision {
   const mode = st.prefs.captureWarningMode ?? 'first3';
-  if (mode === 'off') return false;
+  if (mode === 'off') return 'none';
   const player = st.players[pIdx];
-  if (!player || player.isAI) return false;
-  if (mode === 'first3') {
-    const cleanName = stripSeatTag(player.name);
-    const playedCount =
-      st.winStats.playerMatches?.[cleanName] ??
-      st.winStats.playerMatches?.[player.name] ??
-      0;
-    if (playedCount >= 3) return false;
-  }
+  if (!player || player.isAI) return 'none';
+
   const ob = evaluateCaptureObligation(st.pawns, pIdx, st.movesAvailable, st.dice);
-  if (ob.requiredCaptures === 0) return false;
-  return !isMovePartOfCaptureSequence(st.pawns, pIdx, pawnIdx, steps, dieIdx, st.movesAvailable, st.dice);
+  const hasCompulsory = ob.requiredCaptures > 0 || st.turnRequiredCaptures > st.turnCapturesMade;
+  if (!hasCompulsory) return 'none';
+  if (isMovePartOfCaptureSequence(st.pawns, pIdx, pawnIdx, steps, dieIdx, st.movesAvailable, st.dice)) {
+    return 'none';
+  }
+
+  const cleanName = stripSeatTag(player.name);
+  const playedCount =
+    st.winStats.playerMatches?.[cleanName] ??
+    st.winStats.playerMatches?.[player.name] ??
+    0;
+
+  // Keep existing free Missed Capture Warning for the first 3 newcomer matches (matchCount <= 3) or Always ON
+  if (mode === 'always' || playedCount < 3) {
+    return ob.requiredCaptures > 0 ? 'coachSkip' : 'none';
+  }
+
+  // Starting from Match 4+ (mode === 'first3' && playedCount >= 3):
+  // Trigger ONLY in User vs AI matches (single human vs bots) or privately in Online Multiplayer for active player
+  const isAllowedScope = st.isOnline
+    ? st.mySeat === pIdx
+    : st.players.filter((p) => !p.isAI).length === 1;
+  if (!isAllowedScope) return 'none';
+
+  if ((st.penaltySaveUsedThisMatch[pIdx] ?? 0) >= MAX_PENALTY_SAVES_PER_MATCH) {
+    return 'none';
+  }
+
+  // Only prompt when the tapped non-capturing move would actually trigger a missed-capture penalty
+  const simPawns = st.pawns.map((row) => row.map((p) => ({ ...p })));
+  const simStats = st.playerStats.map((s) => ({ ...s }));
+  const simMoves = [...st.movesAvailable];
+  const simOutcome = executePawnMove(simPawns, simStats, pIdx, pawnIdx, steps, st.dice, simMoves);
+  if (!simOutcome.moved || simOutcome.wonMatch) return 'none';
+
+  if (dieIdx === 'combined') {
+    simMoves.length = 0;
+  } else {
+    simMoves.splice(dieIdx, 1);
+  }
+
+  const effectiveRequired = Math.max(st.turnRequiredCaptures, ob.requiredCaptures) as 0 | 1 | 2;
+  const simCapturesMade = st.turnCapturesMade + (simOutcome.capturedVictims.length > 0 ? 1 : 0);
+  const simRemainingMovable = simMoves.length > 0 && canAnyPawnMove(simPawns, pIdx, simMoves, st.dice);
+
+  if (!simRemainingMovable) {
+    const simCandidatePawns =
+      st.turnCandidatePawns.length > 0 ? st.turnCandidatePawns : ob.candidatePawns;
+    const simMidMissed =
+      st.turnCapturesMade > 0 && ob.candidatePawns.length > 0
+        ? Array.from(new Set([...st.turnMidTurnMissedCandidates, ...ob.candidatePawns]))
+        : st.turnMidTurnMissedCandidates;
+    const penalized = checkCompulsoryCapturePenalties(
+      simPawns,
+      simStats,
+      pIdx,
+      effectiveRequired,
+      simCapturesMade,
+      simCandidatePawns,
+      simMidMissed,
+      st.turnCapturingPawns,
+    );
+    return penalized.length > 0 ? 'penaltySave' : 'none';
+  }
+
+  const nextOb = evaluateCaptureObligation(simPawns, pIdx, simMoves, st.dice);
+  return simCapturesMade + nextOb.requiredCaptures < effectiveRequired ? 'penaltySave' : 'none';
 }
 
 export const useGameStore = create<GameStoreState>((set, get) => {
   const initialPrefs = runSdk.loadPreferences();
   const initialStats = runSdk.loadWinStats();
   const initialPlayers = runSdk.loadPlayers();
+  const initialProgression = loadProgression(initialPrefs);
 
   sfx.setVolumes(initialPrefs.volume, initialPrefs.musicVolume);
   sfx.setAiVoiceMuted(initialPrefs.aiVoiceMuted);
@@ -534,9 +699,28 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     }
   };
 
+  const schedulePassTurn = (delayMs: number) => {
+    if (passTimeout) {
+      clearTimeout(passTimeout);
+      passTimeout = null;
+    }
+    const fn = () => {
+      pendingPassCallback = null;
+      passTimeout = null;
+      advanceLocalTurn();
+    };
+    pendingPassCallback = fn;
+    const st = get();
+    if (st.isPaused || st.adOverlayOpen || st.activeModal === 'saveToken') {
+      return;
+    }
+    passTimeout = setTimeout(fn, delayMs);
+  };
+
   const scheduleAITurnIfNeeded = (moveDelayMs?: number) => {
     const st = get();
     if (st.isOnline || !st.gameStarted || st.matchOver || st.screen !== 'playing') return;
+    if (st.isPaused || st.adOverlayOpen || st.activeModal === 'saveToken') return;
     const current = st.players[st.currentPlayer];
     if (!current || (!current.isAI && !st.turnAutoPlay)) return;
 
@@ -550,6 +734,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       aiTimeout = setTimeout(() => {
         const cur = get();
         if (cur.isOnline || cur.matchOver || !cur.gameStarted || cur.currentPlayer !== expectedSeat) return;
+        if (cur.isPaused || cur.adOverlayOpen || cur.activeModal === 'saveToken') return;
         if (cur.hasRolled || cur.isRolling) return;
         if (!cur.players[expectedSeat]?.isAI && !cur.turnAutoPlay) return;
         cur.rollLocalDice(false, true);
@@ -558,6 +743,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       aiTimeout = setTimeout(() => {
         const cur = get();
         if (cur.isOnline || cur.matchOver || !cur.gameStarted || cur.currentPlayer !== expectedSeat) return;
+        if (cur.isPaused || cur.adOverlayOpen || cur.activeModal === 'saveToken') return;
         if (!cur.hasRolled || cur.isRolling) return;
         if (!cur.players[expectedSeat]?.isAI && !cur.turnAutoPlay) return;
         const activePlayer = cur.players[cur.currentPlayer];
@@ -571,6 +757,22 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         }
         executeLocalMoveStep(move.pawnIdx, move.steps, move.dieIdx, true);
       }, moveDelayMs ?? (st.turnAutoPlay ? 700 : 1120));
+    }
+  };
+
+  const resumeSuspendedLocalExecution = () => {
+    const cur = get();
+    if (cur.isOnline || cur.matchOver || !cur.gameStarted || cur.screen !== 'playing') return;
+    if (cur.isPaused || cur.adOverlayOpen || cur.activeModal === 'saveToken') return;
+
+    if (pendingRollFinalize) {
+      rollStartedAt = Date.now();
+      const delay = Math.max(120, pendingRollRemainingMs || 400);
+      rollTimeout = setTimeout(pendingRollFinalize, delay);
+    } else if (pendingPassCallback) {
+      passTimeout = setTimeout(pendingPassCallback, 450);
+    } else {
+      scheduleAITurnIfNeeded(cur.turnAutoPlay ? 350 : 650);
     }
   };
 
@@ -684,6 +886,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     steps: number,
     dieIdx: number | 'combined',
     bypassPrompts = false,
+    protectedSeats?: Set<number>,
   ) => {
     const st = get();
     if (st.matchOver || !st.hasRolled || st.isRolling) return;
@@ -694,12 +897,25 @@ export const useGameStore = create<GameStoreState>((set, get) => {
 
     const effectiveBypass = bypassPrompts || st.turnAutoPlay;
 
-    // Coach warning if human skips an available compulsory capture
-    if (!effectiveBypass && shouldShowCaptureWarning(st, pIdx, pawnIdx, steps, dieIdx)) {
+    // Coach warning (newcomer matches 1-3 / Always ON) or Missed-Capture Penalty Protection (Match 4+, User vs AI)
+    const warnDecision = !effectiveBypass
+      ? evaluateCaptureWarningDecision(st, pIdx, pawnIdx, steps, dieIdx)
+      : 'none';
+    if (warnDecision === 'coachSkip') {
       sfx.play('heartbeat', 0.85);
       set({
         pendingCoachMove: { pawnIdx, steps, dieIdx },
         activeModal: 'coachSkip',
+      });
+      return;
+    }
+    if (warnDecision === 'penaltySave') {
+      suspendLocalTimers();
+      sfx.play('heartbeat', 0.85);
+      void preloadRewardedAd('penalty_save');
+      set({
+        pendingCoachMove: { pawnIdx, steps, dieIdx },
+        activeModal: 'penaltySave',
       });
       return;
     }
@@ -743,7 +959,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
             emitBanter(pIdx, 'penalty');
           }
           set({ pawns: nextPawns, playerStats: nextStats, movesAvailable: [], bannerText: banner });
-          passTimeout = setTimeout(advanceLocalTurn, 750);
+          schedulePassTurn(750);
         } else {
           set({
             movesAvailable: nextMoves,
@@ -764,6 +980,45 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       }
     }
 
+    // 1x Save Token (Watch Ad) interception in Local / VS Bot modes ONLY (never online)
+    if (!st.isOnline && !protectedSeats) {
+      const previewVictims = previewMoveCapturedVictims(
+        st.pawns,
+        pIdx,
+        pawnIdx,
+        steps,
+        st.dice,
+        st.movesAvailable,
+      );
+      const eligibleVictim = previewVictims.find(
+        (v) =>
+          v.playerIdx !== pIdx &&
+          st.players[v.playerIdx] &&
+          !st.players[v.playerIdx].isAI &&
+          !st.saveTokenUsedThisMatch[v.playerIdx],
+      );
+      if (eligibleVictim) {
+        suspendLocalTimers();
+        set({
+          pendingSaveToken: {
+            moverIdx: pIdx,
+            pawnIdx,
+            steps,
+            dieIdx,
+            bypassPrompts: effectiveBypass,
+            victimSeat: eligibleVictim.playerIdx,
+            victimName: stripSeatTag(
+              st.players[eligibleVictim.playerIdx]?.name || `Player ${eligibleVictim.playerIdx + 1}`,
+            ),
+            secondsLeft: 10,
+            protectedSeats: [],
+          },
+          activeModal: 'saveToken',
+        });
+        return;
+      }
+    }
+
     const nextPawns = st.pawns.map((row) => row.map((p) => ({ ...p })));
     const nextStats = st.playerStats.map((s) => ({ ...s }));
     const nextMoves = [...st.movesAvailable];
@@ -776,7 +1031,16 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         : getMatchLeader(st.pawns, pIdx).leaderIdx;
     const preGrudgeTarget = st.aiGrudges[pIdx]?.attackerIdx ?? -1;
 
-    const outcome = executePawnMove(nextPawns, nextStats, pIdx, pawnIdx, steps, st.dice, nextMoves);
+    const outcome = executePawnMove(
+      nextPawns,
+      nextStats,
+      pIdx,
+      pawnIdx,
+      steps,
+      st.dice,
+      nextMoves,
+      protectedSeats,
+    );
     if (!outcome.moved) return;
 
     const charId = resolveCharacterId(st.prefs.tokenStyle, pIdx, st.aiTokenOverrides);
@@ -929,8 +1193,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         dethroneAlertedLeader: nextDethroneAlert,
         bannerText: banner,
       });
-      passTimeout = setTimeout(
-        advanceLocalTurn,
+      schedulePassTurn(
         st.turnAutoPlay ? Math.max(920, steps * 160 + 180) : Math.max(1320, steps * 175 + 240),
       );
     } else {
@@ -1020,7 +1283,15 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     playerStats: createInitialPlayerStats(),
     turnSecondsLeft: initialPrefs.turnTimerEnabled ? initialPrefs.turnTimerDuration : 0,
     turnAutoPlay: false,
+    wishSetThisMatch: [false, false, false, false, false],
+    wishRollsRemaining: [0, 0, 0, 0, 0],
     wishUsedThisMatch: [false, false, false, false, false],
+    isPaused: false,
+    adOverlayOpen: false,
+    saveTokenUsedThisMatch: [false, false, false, false, false],
+    pendingSaveToken: null,
+    penaltySaveUsedThisMatch: [0, 0, 0, 0, 0],
+    progression: initialProgression,
     rankings: [],
     winner: null,
     bannerText: '',
@@ -1069,6 +1340,57 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     setPendingInviteCode: (pendingInviteCode) => set({ pendingInviteCode }),
     openProfileModal: (seatIdx) => set({ profileSeatIdx: seatIdx, activeModal: 'profile' }),
     openWishModal: (seatIdx) => set({ wishSeatIdx: seatIdx, activeModal: 'wish' }),
+    openWishChoiceModal: (seatIdx) => {
+      const st = get();
+      let targetSeat = typeof seatIdx === 'number' ? seatIdx : 0;
+      if (typeof seatIdx !== 'number') {
+        if (st.isOnline && st.mySeat !== null) {
+          targetSeat = st.mySeat;
+        } else if (!st.players[st.currentPlayer]?.isAI) {
+          targetSeat = st.currentPlayer;
+        } else {
+          const firstHuman = st.players.findIndex((p) => !p.isAI);
+          targetSeat = firstHuman >= 0 ? firstHuman : 0;
+        }
+      }
+      set({ wishSeatIdx: targetSeat, activeModal: 'wishChoice' });
+    },
+    setMatchWish: (seatIdx, wish) => {
+      const st = get();
+      if (st.wishUsedThisMatch[seatIdx]) {
+        get().showToast('No More Wish for this match!');
+        return;
+      }
+      const w1 = Math.min(6, Math.max(1, Math.round(Number(wish[0]) || 6)));
+      let w2 = Math.min(6, Math.max(1, Math.round(Number(wish[1]) || 5)));
+      if (w1 === 6 && w2 === 6) w2 = 5;
+      const sanitized: [number, number] = [w1, w2];
+
+      const nextPlayers = st.players.map((p, i) => (i === seatIdx ? { ...p, wish: sanitized } : p));
+      if (!st.isOnline) {
+        runSdk.savePlayers(nextPlayers);
+      }
+
+      const nextSet = [...st.wishSetThisMatch];
+      nextSet[seatIdx] = true;
+      const nextCountdown = [...st.wishRollsRemaining];
+      nextCountdown[seatIdx] = 4;
+
+      set({
+        players: nextPlayers,
+        wishSetThisMatch: nextSet,
+        wishRollsRemaining: nextCountdown,
+        activeModal: null,
+      });
+
+      if (st.isOnline) {
+        void import('../network/multiplayerClient').then(({ multiplayerClient }) => {
+          multiplayerClient.setMatchWish(sanitized);
+        });
+      }
+
+      get().showToast(`✨ Wish set (${w1} & ${w2}) — unlocks in 4 rolls!`);
+    },
     openWhisperModal: (preselectSeats) => {
       const st = get();
       if (!st.isOnline || st.matchOver) return;
@@ -1100,30 +1422,62 @@ export const useGameStore = create<GameStoreState>((set, get) => {
 
     updatePrefs: (patch) => {
       const st = get();
-      const next = { ...st.prefs, ...patch };
+      const filteredPatch: Partial<SavedPreferences> = { ...patch };
+      if (
+        filteredPatch.tokenStyle !== undefined &&
+        !isItemUnlocked(st.progression, 'tokens', filteredPatch.tokenStyle)
+      ) {
+        delete filteredPatch.tokenStyle;
+      }
+      if (
+        filteredPatch.backgroundId !== undefined &&
+        !isItemUnlocked(st.progression, 'backgrounds', filteredPatch.backgroundId)
+      ) {
+        delete filteredPatch.backgroundId;
+      }
+      if (
+        filteredPatch.boardThemeId !== undefined &&
+        !isItemUnlocked(st.progression, 'boardLayouts', filteredPatch.boardThemeId)
+      ) {
+        delete filteredPatch.boardThemeId;
+      }
+      if (
+        filteredPatch.tournamentBoardThemeId !== undefined &&
+        !isItemUnlocked(st.progression, 'boardLayouts', filteredPatch.tournamentBoardThemeId)
+      ) {
+        delete filteredPatch.tournamentBoardThemeId;
+      }
+      if (
+        filteredPatch.diceStyle !== undefined &&
+        !isItemUnlocked(st.progression, 'diceLayouts', filteredPatch.diceStyle)
+      ) {
+        delete filteredPatch.diceStyle;
+      }
+
+      const next = { ...st.prefs, ...filteredPatch };
       runSdk.savePreferences(next);
       sfx.setVolumes(next.volume, next.musicVolume);
-      if (patch.musicId !== undefined) {
+      if (filteredPatch.musicId !== undefined) {
         if (next.musicId === 'none' || next.musicVolume <= 0.005) {
           sfx.stopMusic();
         } else {
           void sfx.playMusic(next.musicId);
         }
-      } else if (patch.musicVolume !== undefined) {
+      } else if (filteredPatch.musicVolume !== undefined) {
         if (next.musicVolume <= 0.005) {
           sfx.stopMusic();
         } else if (next.musicId !== 'none') {
           void sfx.playMusic(next.musicId);
         }
       }
-      if (patch.aiVoiceMuted !== undefined) {
+      if (filteredPatch.aiVoiceMuted !== undefined) {
         sfx.setAiVoiceMuted(next.aiVoiceMuted);
         if (next.aiVoiceMuted) set({ speakingSeat: null });
       }
-      if (patch.language !== undefined) {
+      if (filteredPatch.language !== undefined) {
         void preloadDialogueLanguage(next.language);
       }
-      if (patch.tokenStyle !== undefined && st.gameStarted && !st.isOnline) {
+      if (filteredPatch.tokenStyle !== undefined && st.gameStarted && !st.isOnline) {
         const nextAi = pickRandomAiSeatTokenOverrides(
           st.players,
           next.tokenStyle,
@@ -1225,7 +1579,14 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         turnCapturingPawns: [],
         pawns: createInitialPawns(),
         playerStats: createInitialPlayerStats(),
+        wishSetThisMatch: [false, false, false, false, false],
+        wishRollsRemaining: [0, 0, 0, 0, 0],
         wishUsedThisMatch: [false, false, false, false, false],
+        isPaused: false,
+        adOverlayOpen: false,
+        saveTokenUsedThisMatch: [false, false, false, false, false],
+        pendingSaveToken: null,
+        penaltySaveUsedThisMatch: [0, 0, 0, 0, 0],
         turnSecondsLeft: st.prefs.turnTimerEnabled ? st.prefs.turnTimerDuration : 0,
         turnAutoPlay: false,
         pendingCoachMove: null,
@@ -1259,6 +1620,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       }
       sfx.stopMusic();
       sfx.stopSpeech();
+      sfx.setRoutineAiPaused(false);
       sfx.setLiveVoiceActive(false);
       set({
         screen: 'menu',
@@ -1268,6 +1630,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         gameStarted: false,
         matchOver: false,
         isOnline: false,
+        isPaused: false,
+        pendingSaveToken: null,
+        penaltySaveUsedThisMatch: [0, 0, 0, 0, 0],
         turnAutoPlay: false,
         pendingCoachMove: null,
         pendingGulMove: null,
@@ -1284,22 +1649,74 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       });
     },
 
+    pauseLocalMatch: () => {
+      const st = get();
+      if (st.isOnline || !st.gameStarted || st.matchOver || st.screen !== 'playing' || st.turnAutoPlay) {
+        return;
+      }
+      suspendLocalTimers();
+      sfx.setRoutineAiPaused(true);
+      set({ isPaused: true, activeModal: 'paused' });
+      void preloadInterstitialAd('timer_resume');
+    },
+
+    resumeLocalMatch: () => {
+      const st = get();
+      if (st.isOnline) return;
+      sfx.setRoutineAiPaused(false);
+      set({
+        isPaused: false,
+        ...(st.activeModal === 'paused' ? { activeModal: null } : {}),
+      });
+      resumeSuspendedLocalExecution();
+    },
+
+    setAdOverlayOpen: (open) => {
+      const st = get();
+      if (st.adOverlayOpen === open) return;
+      if (open) {
+        if (!st.isOnline && st.gameStarted && !st.matchOver) {
+          suspendLocalTimers();
+        }
+        sfx.setRoutineAiPaused(true);
+        set({ adOverlayOpen: true });
+      } else {
+        sfx.setRoutineAiPaused(false);
+        set({ adOverlayOpen: false });
+        resumeSuspendedLocalExecution();
+      }
+    },
+
     rollLocalDice: (useWish = false, fromAutoPlay = false) => {
       const st = get();
       if (st.isOnline || !st.gameStarted || st.matchOver || st.hasRolled || st.isRolling) return;
+      if (st.isPaused || st.adOverlayOpen || st.activeModal === 'saveToken') return;
       if (st.turnAutoPlay && !fromAutoPlay) return;
       const pIdx = st.currentPlayer;
       const player = st.players[pIdx];
 
       let rawDice: [number, number] = rollDicePair();
       const wishFlags = [...st.wishUsedThisMatch];
+      const wishSetFlags = [...st.wishSetThisMatch];
+      const wishCountdowns = [...st.wishRollsRemaining];
 
-      if (useWish && !wishFlags[pIdx] && !player.isAI && !st.turnAutoPlay && !fromAutoPlay) {
+      const canUseWishNow =
+        useWish &&
+        wishSetFlags[pIdx] &&
+        wishCountdowns[pIdx] === 0 &&
+        !wishFlags[pIdx] &&
+        !player.isAI &&
+        !st.turnAutoPlay &&
+        !fromAutoPlay;
+
+      if (canUseWishNow) {
         let w1 = Math.min(6, Math.max(1, Number(player.wish[0]) || 6));
         let w2 = Math.min(6, Math.max(1, Number(player.wish[1]) || 5));
         if (w1 === 6 && w2 === 6) w2 = 5;
         rawDice = [w1, w2];
         wishFlags[pIdx] = true;
+      } else if (wishSetFlags[pIdx] && !wishFlags[pIdx] && wishCountdowns[pIdx] > 0) {
+        wishCountdowns[pIdx] = Math.max(0, wishCountdowns[pIdx] - 1);
       }
 
       const lucky7 = applyLucky7IfEligible(st.pawns, pIdx, rawDice, false);
@@ -1315,6 +1732,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         isRolling: true,
         dice: finalDice,
         wishUsedThisMatch: wishFlags,
+        wishRollsRemaining: wishCountdowns,
         lucky7UsedThisTurn: lucky7.applied,
         extraTurnEarned: extraEarned,
         extraTurnReason: extraReason,
@@ -1322,7 +1740,11 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         bannerText: `${player.name} rolling...`,
       });
 
-      rollTimeout = setTimeout(() => {
+      const finalizeRoll = () => {
+        pendingRollFinalize = null;
+        pendingRollRemainingMs = 0;
+        rollStartedAt = 0;
+        rollTimeout = null;
         const cur = get();
         if (!cur.gameStarted || cur.matchOver) return;
         const moves = [finalDice[0], finalDice[1]];
@@ -1363,13 +1785,18 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         });
 
         if (!hasMoves) {
-          passTimeout = setTimeout(advanceLocalTurn, cur.turnAutoPlay ? 1150 : 1650);
+          schedulePassTurn(cur.turnAutoPlay ? 1150 : 1650);
         } else if (player.isAI) {
           scheduleAITurnIfNeeded(1320);
         } else if (cur.turnAutoPlay) {
           scheduleAITurnIfNeeded(660);
         }
-      }, 900);
+      };
+
+      pendingRollFinalize = finalizeRoll;
+      pendingRollRemainingMs = 900;
+      rollStartedAt = Date.now();
+      rollTimeout = setTimeout(finalizeRoll, 900);
     },
 
     handleLocalPawnTap: (pIdx, pawnIdx) => {
@@ -1416,11 +1843,21 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     attemptOnlineMoveWithCoachCheck: (pawnIdx, steps, dieIdx) => {
       const st = get();
       if (!st.isOnline || st.turnAutoPlay || st.mySeat !== st.currentPlayer) return false;
-      if (shouldShowCaptureWarning(st, st.currentPlayer, pawnIdx, steps, dieIdx)) {
+      const warnDecision = evaluateCaptureWarningDecision(st, st.currentPlayer, pawnIdx, steps, dieIdx);
+      if (warnDecision === 'coachSkip') {
         sfx.play('heartbeat', 0.85);
         set({
           pendingCoachMove: { pawnIdx, steps, dieIdx },
           activeModal: 'coachSkip',
+        });
+        return false;
+      }
+      if (warnDecision === 'penaltySave') {
+        sfx.play('heartbeat', 0.85);
+        void preloadRewardedAd('penalty_save');
+        set({
+          pendingCoachMove: { pawnIdx, steps, dieIdx },
+          activeModal: 'penaltySave',
         });
         return false;
       }
@@ -1435,6 +1872,50 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       if (!pending) return;
       if (!st.isOnline) {
         executeLocalMoveStep(pending.pawnIdx, pending.steps, pending.dieIdx, true);
+      }
+    },
+
+    resolvePenaltySave: (choice) => {
+      const st = get();
+      const pending = st.pendingCoachMove;
+
+      if (choice === 'save') {
+        const seatIdx = st.isOnline && st.mySeat !== null ? st.mySeat : st.currentPlayer;
+        const turnAlreadyLostOnline =
+          st.isOnline && (st.turnAutoPlay || st.mySeat !== st.currentPlayer || !st.hasRolled || st.matchOver);
+
+        if (turnAlreadyLostOnline) {
+          set({
+            pendingCoachMove: null,
+            ...(st.activeModal === 'penaltySave' ? { activeModal: null } : {}),
+          });
+          return;
+        }
+
+        const nextSaves = [...st.penaltySaveUsedThisMatch];
+        const nextUsed = Math.min(MAX_PENALTY_SAVES_PER_MATCH, (nextSaves[seatIdx] ?? 0) + 1);
+        nextSaves[seatIdx] = nextUsed;
+        set({
+          penaltySaveUsedThisMatch: nextSaves,
+          pendingCoachMove: null,
+          activeModal: null,
+        });
+        if (!st.isOnline) {
+          sfx.setRoutineAiPaused(false);
+          resumeSuspendedLocalExecution();
+        }
+        const left = Math.max(0, MAX_PENALTY_SAVES_PER_MATCH - nextUsed);
+        get().showToast(`🛡️ Penalty saved! (${left}/${MAX_PENALTY_SAVES_PER_MATCH} left) — Pick your capturing token!`);
+        return;
+      }
+
+      set({ pendingCoachMove: null, activeModal: null });
+      if (!st.isOnline) {
+        sfx.setRoutineAiPaused(false);
+        if (pending && !st.turnAutoPlay) {
+          executeLocalMoveStep(pending.pawnIdx, pending.steps, pending.dieIdx, true);
+        }
+        resumeSuspendedLocalExecution();
       }
     },
 
@@ -1477,7 +1958,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
             emitBanter(st.currentPlayer, 'penalty');
           }
           set({ pawns: nextPawns, playerStats: nextStats, movesAvailable: [], bannerText: banner });
-          passTimeout = setTimeout(advanceLocalTurn, 750);
+          schedulePassTurn(750);
         } else {
           set({
             movesAvailable: nextMoves,
@@ -1487,6 +1968,70 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           });
         }
       }
+    },
+
+    resolveSaveToken: (choice) => {
+      const st = get();
+      if (st.isOnline) return;
+      const pending = st.pendingSaveToken;
+      if (!pending) {
+        if (st.activeModal === 'saveToken') set({ activeModal: null });
+        return;
+      }
+
+      const protSet = new Set<number>(pending.protectedSeats);
+      const nextSaveUsed = [...st.saveTokenUsedThisMatch];
+      if (choice === 'save') {
+        protSet.add(pending.victimSeat);
+        nextSaveUsed[pending.victimSeat] = true;
+        set({ saveTokenUsedThisMatch: nextSaveUsed });
+        get().showToast(`🛡️ ${pending.victimName} protected their token!`);
+      }
+
+      // Check if another distinct human player on the same square is also eligible to Save Token
+      const previewVictims = previewMoveCapturedVictims(
+        st.pawns,
+        pending.moverIdx,
+        pending.pawnIdx,
+        pending.steps,
+        st.dice,
+        st.movesAvailable,
+      );
+      const anotherVictim = previewVictims.find(
+        (v) =>
+          v.playerIdx !== pending.moverIdx &&
+          v.playerIdx !== pending.victimSeat &&
+          !protSet.has(v.playerIdx) &&
+          st.players[v.playerIdx] &&
+          !st.players[v.playerIdx].isAI &&
+          !nextSaveUsed[v.playerIdx],
+      );
+
+      if (anotherVictim) {
+        set({
+          pendingSaveToken: {
+            ...pending,
+            victimSeat: anotherVictim.playerIdx,
+            victimName: stripSeatTag(
+              st.players[anotherVictim.playerIdx]?.name || `Player ${anotherVictim.playerIdx + 1}`,
+            ),
+            secondsLeft: 10,
+            protectedSeats: Array.from(protSet),
+          },
+          activeModal: 'saveToken',
+        });
+        return;
+      }
+
+      set({ pendingSaveToken: null, activeModal: null });
+      executeLocalMoveStep(
+        pending.pawnIdx,
+        pending.steps,
+        pending.dieIdx,
+        pending.bypassPrompts,
+        protSet,
+      );
+      resumeSuspendedLocalExecution();
     },
 
     tickLocalTimer: () => {
@@ -1502,6 +2047,22 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           }
         } else if (st.turnAutoPlay && st.turnSecondsLeft !== 0) {
           set({ turnSecondsLeft: 0 });
+        }
+        return;
+      }
+
+      if (st.isPaused || st.adOverlayOpen) return;
+
+      if (st.activeModal === 'saveToken' && st.pendingSaveToken) {
+        if (st.pendingSaveToken.secondsLeft <= 1) {
+          get().resolveSaveToken('accept');
+        } else {
+          set({
+            pendingSaveToken: {
+              ...st.pendingSaveToken,
+              secondsLeft: st.pendingSaveToken.secondsLeft - 1,
+            },
+          });
         }
         return;
       }
@@ -1755,6 +2316,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           : {}),
         activeModal: roomState.started ? null : 'lobby',
         screen: roomState.started ? 'playing' : st.screen,
+        saveTokenUsedThisMatch: [false, false, false, false, false],
+        pendingSaveToken: null,
+        penaltySaveUsedThisMatch: [0, 0, 0, 0, 0],
       });
       if (roomState.started && roomState.match) {
         get().applyServerRoomUpdate({ code: roomCode, ...roomState });
@@ -1813,6 +2377,11 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         ...(Array.isArray(roomState.voiceParticipants)
           ? { voiceCallParticipants: roomState.voiceParticipants }
           : {}),
+        wishSetThisMatch: Array.from({ length: 5 }, (_, i) => !!roomState.seats?.[i]?.wishSet),
+        wishRollsRemaining: Array.from(
+          { length: 5 },
+          (_, i) => Number(roomState.seats?.[i]?.wishRollsRemaining) || 0,
+        ),
         wishUsedThisMatch: Array.from({ length: 5 }, (_, i) => !!roomState.seats?.[i]?.wishUsed),
       };
 
@@ -1862,9 +2431,11 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         patch.bannerText = typeof m.lastEventText === 'string' ? m.lastEventText : st.bannerText;
         if (st.activeModal === 'lobby') patch.activeModal = null;
 
-        // Auto-close coachSkip/gulPass prompts if server switched to timeout auto-play, changed turn, or cleared pendingGul
+        // Auto-close coachSkip/penaltySave/gulPass prompts if server switched to timeout auto-play, changed turn, or cleared pendingGul
         if (
-          (st.activeModal === 'coachSkip' || st.activeModal === 'gulPass') &&
+          (st.activeModal === 'coachSkip' ||
+            st.activeModal === 'penaltySave' ||
+            st.activeModal === 'gulPass') &&
           (serverAutoPlay ||
             nextCurrent !== st.currentPlayer ||
             (st.activeModal === 'gulPass' && (!serverPendingGul || serverPendingGul.seatIdx !== st.mySeat)))
@@ -1879,6 +2450,11 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       const prevHasRolled = st.hasRolled;
       const prevMovesLen = st.movesAvailable.length;
       const wasStarted = st.gameStarted;
+      if (!wasStarted && roomState.started) {
+        patch.saveTokenUsedThisMatch = [false, false, false, false, false];
+        patch.pendingSaveToken = null;
+        patch.penaltySaveUsedThisMatch = [0, 0, 0, 0, 0];
+      }
       const prevPawns = st.pawns;
       const prevPlayerStats = st.playerStats;
 
@@ -1979,7 +2555,10 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       }
       if (rollTimeout) clearTimeout(rollTimeout);
       const st = get();
-      const closePrompt = st.activeModal === 'coachSkip' || st.activeModal === 'gulPass';
+      const closePrompt =
+        st.activeModal === 'coachSkip' ||
+        st.activeModal === 'penaltySave' ||
+        st.activeModal === 'gulPass';
       set({
         isRolling: true,
         dice,
@@ -2274,6 +2853,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         speakingSeat: null,
         aiGrudges: {},
         dethroneAlertedLeader: null,
+        saveTokenUsedThisMatch: [false, false, false, false, false],
+        pendingSaveToken: null,
+        penaltySaveUsedThisMatch: [0, 0, 0, 0, 0],
         onlineSeats: {},
         chatMessages: [],
         pendingVoiceNotes: [],
@@ -2480,5 +3062,69 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     },
 
     setWhisperRecordingSeat: (whisperRecordingSeat) => set({ whisperRecordingSeat }),
+
+    claimDailyRewardAction: () => {
+      const st = get();
+      const res = claimDailyReward(st.progression);
+      if (!res.claimed) {
+        return { claimed: false };
+      }
+      set({ progression: res.nextState });
+      if (res.unlockedItem) {
+        get().showToast(`🎁 Daily Unlocked: ${res.unlockedItem.itemLabel}`);
+      } else {
+        get().showToast('🎁 Daily Reward Claimed!');
+      }
+      return {
+        claimed: true,
+        category: res.unlockedItem?.category,
+        itemId: res.unlockedItem?.itemId,
+        itemLabel: res.unlockedItem?.itemLabel,
+      };
+    },
+
+    watchBonusProgressAdAction: () => {
+      void showRewardedAd({
+        placement: 'daily_bonus_progress',
+        label: 'Bonus Unlock Progress (+1/3)',
+        onAdComplete: () => {
+          const st = get();
+          const res = recordBonusAdProgress(st.progression);
+          set({ progression: res.nextState });
+          if (res.unlockedItem) {
+            get().showToast(`🎉 Bonus Spin Unlocked: ${res.unlockedItem.itemLabel}`);
+          } else {
+            get().showToast(
+              `🎬 Bonus progress ${res.nextState.bonusAdProgress}/3 recorded!`,
+            );
+          }
+        },
+        onAdError: () => {
+          get().showToast('Ad closed early — reward forfeited.');
+        },
+      });
+    },
+
+    unlockSettingItemAction: (category, itemId, itemLabel, equipOnUnlock = true) => {
+      void showRewardedAd({
+        placement: `settings_unlock_${category}`,
+        label: `Unlock ${itemLabel || itemId}`,
+        onAdComplete: () => {
+          const st = get();
+          const nextProg = unlockSpecificItem(st.progression, category, itemId);
+          set({ progression: nextProg });
+          if (equipOnUnlock) {
+            if (category === 'tokens') get().updatePrefs({ tokenStyle: itemId as SavedPreferences['tokenStyle'] });
+            else if (category === 'backgrounds') get().updatePrefs({ backgroundId: itemId });
+            else if (category === 'boardLayouts') get().updatePrefs({ boardThemeId: itemId });
+            else if (category === 'diceLayouts') get().updatePrefs({ diceStyle: itemId });
+          }
+          get().showToast(`🔓 Unlocked & Equipped: ${itemLabel || itemId}`);
+        },
+        onAdError: () => {
+          get().showToast('Watch the full ad to unlock this item.');
+        },
+      });
+    },
   };
 });

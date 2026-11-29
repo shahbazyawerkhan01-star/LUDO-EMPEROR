@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { getPlayerColor, stripSeatTag } from '../game/rules';
 import { multiplayerClient } from '../network/multiplayerClient';
+import { preloadInterstitialAd, showInterstitialAd } from '../sdk/adService';
 import { useGameStore } from '../state/store';
 
 interface FireworksCanvasProps {
@@ -458,6 +459,19 @@ export const VictoryCelebrationModal: React.FC = () => {
   const podiumSecond = rankings.find((r) => r.rank === 2) || rankings[1] || null;
   const podiumThird = rankings.find((r) => r.rank === 3) || rankings[2] || null;
 
+  useEffect(() => {
+    void preloadInterstitialAd('replay_restart');
+  }, []);
+
+  const handlePlayAgain = () => {
+    void showInterstitialAd({
+      placement: 'replay_restart',
+      label: 'Preparing Next Match',
+      onAdComplete: () => startLocalMatch(isTournament),
+      onAdError: () => startLocalMatch(isTournament),
+    });
+  };
+
   const handleMainMenu = () => {
     if (isOnline) {
       multiplayerClient.disconnectAndReset();
@@ -526,7 +540,7 @@ export const VictoryCelebrationModal: React.FC = () => {
             {!isOnline && (
               <button
                 type="button"
-                onClick={() => startLocalMatch(isTournament)}
+                onClick={handlePlayAgain}
                 className="cursor-pointer rounded-xl bg-[#27ae60] px-3 py-2 font-display text-xs font-bold text-white"
               >
                 PLAY AGAIN
@@ -747,7 +761,7 @@ export const VictoryCelebrationModal: React.FC = () => {
             {!isOnline && (
               <button
                 type="button"
-                onClick={() => startLocalMatch(isTournament)}
+                onClick={handlePlayAgain}
                 className="flex-1 cursor-pointer rounded-xl bg-[#27ae60] py-2.5 font-display text-sm font-bold text-white hover:bg-[#2ecc71]"
               >
                 PLAY AGAIN

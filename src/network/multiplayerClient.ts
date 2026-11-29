@@ -182,7 +182,11 @@ class MultiplayerClient {
 
     sock.on('ludo:action_rejected', (payload: { action?: string; error?: string }) => {
       const st = useGameStore.getState();
-      if (st.activeModal === 'coachSkip' || st.activeModal === 'gulPass') {
+      if (
+        st.activeModal === 'coachSkip' ||
+        st.activeModal === 'penaltySave' ||
+        st.activeModal === 'gulPass'
+      ) {
         st.setActiveModal(null);
       }
       if (payload?.error) {
@@ -482,9 +486,31 @@ class MultiplayerClient {
     });
   }
 
-  public updateWish(wish: [number, number]): void {
+  public updateWish(
+    wish: [number, number],
+    callback?: (res: {
+      success?: boolean;
+      wish?: [number, number];
+      wishSet?: boolean;
+      wishRollsRemaining?: number;
+      error?: string;
+    }) => void,
+  ): void {
     runSdk.setOnlineWish(wish);
-    this.ensureSocket().emit('ludo:update_wish', { token: this.token, wish });
+    this.ensureSocket().emit('ludo:update_wish', { token: this.token, wish }, callback);
+  }
+
+  public setMatchWish(
+    wish: [number, number],
+    callback?: (res: {
+      success?: boolean;
+      wish?: [number, number];
+      wishSet?: boolean;
+      wishRollsRemaining?: number;
+      error?: string;
+    }) => void,
+  ): void {
+    this.updateWish(wish, callback);
   }
 
   public updateName(

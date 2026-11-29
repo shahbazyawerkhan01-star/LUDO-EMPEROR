@@ -53,6 +53,29 @@ import {
   TOKEN_STYLE_OPTIONS,
 } from '../src/game/characterTokens';
 import { getDefaultPreferences } from '../src/sdk/runSdk';
+import {
+  AD_FREE_GRACE_MS,
+  getAdGraceRemainingMs,
+  INTERSTITIAL_SHOW_TIMEOUT_MS,
+  isInterstitialAdReady,
+  isWithinAdFreeGracePeriod,
+  preloadInterstitialAd,
+  preloadRewardedAd,
+  resetAdServiceForTests,
+  showInterstitialAd,
+  showRewardedAd,
+} from '../src/sdk/adService';
+import {
+  claimDailyReward,
+  createInitialProgression,
+  formatCooldownHHMMSS,
+  getCategoryUnlockCounts,
+  getDailyRewardStatus,
+  isItemUnlocked,
+  recordBonusAdProgress,
+  UNLOCK_ROTATION_ORDER,
+  unlockSpecificItem,
+} from '../src/sdk/progression';
 import { useGameStore } from '../src/state/store';
 
 test('Seeded RNG produces identical deterministic dice streams', () => {
@@ -745,6 +768,9 @@ test('Pass & Play keeps AI Classic when Default is selected, and rotates distinc
   useGameStore.getState().startLocalMatch(false);
   assert.deepEqual(useGameStore.getState().aiTokenOverrides, {});
 
+  useGameStore.setState({
+    progression: unlockSpecificItem(useGameStore.getState().progression, 'tokens', 'sprinter_man'),
+  });
   useGameStore.getState().updatePrefs({ tokenStyle: 'sprinter_man' });
   const firstAiMap = { ...useGameStore.getState().aiTokenOverrides };
   assert.ok(Object.keys(firstAiMap).length > 0);
@@ -858,6 +884,542 @@ test('pickBestAIMove selects combined 9+ step sprints on multi-token boards so A
   assert.equal(sprint54.move.dieIdx, 'combined');
   assert.equal(sprint54.move.steps, 9);
 });
+
+test('Ad service deduplicates preloads, enforces readiness/timeout skip, and respects 35s ad-free grace period', async () => {
+  resetAdServiceForTests();
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  let preloadCount = 0;
+  let ready = false;
+  let showCalls = 0;
+  let rewardedCalls = 0;
+
+  (globalThis as { window?: unknown }).window = {
+    __LUDO_AD_SDK__: {
+      preloadInterstitial: async () => {
+        preloadCount += 1;
+        await new Promise((r) => setTimeout(r, 15));
+        ready = true;
+      },
+      isInterstitialReady: () => ready,
+      showInterstitial: async () => {
+        showCalls += 1;
+        ready = false;
+        return true;
+      },
+      preloadRewarded: async () => undefined,
+      isRewardedReady: () => true,
+      showRewarded: async () => {
+        rewardedCalls += 1;
+        return true;
+      },
+    },
+  };
+
+  try {
+    // 1. Strict readiness guard skips unready interstitial and triggers background preload without stalling
+    let skippedCompleted = false;
+    const skippedRes = await showInterstitialAd({
+      placement: 'replay_restart',
+      onAdComplete: () => {
+        skippedCompleted = true;
+      },
+    });
+    assert.equal(skippedRes.shown, false);
+    assert.equal(skippedRes.skippedReason, 'not_ready');
+    assert.equal(skippedCompleted, true);
+    assert.equal(showCalls, 0);
+
+    // 2. Deduplicated preloading (concurrent calls share single SDK preload)
+    const p1 = preloadInterstitialAd('replay_restart');
+    const p2 = preloadInterstitialAd('replay_restart');
+    assert.equal(p1, p2);
+    await Promise.all([p1, p2]);
+    assert.equal(isInterstitialAdReady('replay_restart'), true);
+    assert.ok(preloadCount >= 1);
+
+    // 3. Rewarded ad completes and starts 35s ad-free grace period
+    let rewardedCompleted = false;
+    const rewardRes = await showRewardedAd({
+      placement: 'wish_set',
+      onAdComplete: () => {
+        rewardedCompleted = true;
+      },
+    });
+    assert.equal(rewardRes.shown, true);
+    assert.equal(rewardedCompleted, true);
+    assert.equal(rewardedCalls, 1);
+    assert.equal(isWithinAdFreeGracePeriod(), true);
+    assert.ok(getAdGraceRemainingMs() > 0 && getAdGraceRemainingMs() <= AD_FREE_GRACE_MS);
+
+    // 4. Non-forced interstitial inside 35s grace period skips cleanly via onAdComplete
+    let graceCompleted = false;
+    const graceRes = await showInterstitialAd({
+      placement: 'replay_restart',
+      onAdComplete: () => {
+        graceCompleted = true;
+      },
+    });
+    assert.equal(graceRes.shown, false);
+    assert.equal(graceRes.skippedReason, 'grace_period');
+    assert.equal(graceCompleted, true);
+    assert.equal(showCalls, 0);
+
+    // 5. Forced interstitial bypasses grace period when ready
+    let forceCompleted = false;
+    const forceRes = await showInterstitialAd({
+      placement: 'timer_resume',
+      force: true,
+      onAdComplete: () => {
+        forceCompleted = true;
+      },
+    });
+    assert.equal(forceRes.shown, true);
+    assert.equal(forceCompleted, true);
+    assert.equal(showCalls, 1);
+
+    // 6. Timeout safety (mock stalled SDK showInterstitial resolving after timeout)
+    ready = true;
+    (globalThis as { window?: { __LUDO_AD_SDK__?: unknown } }).window!.__LUDO_AD_SDK__ = {
+      isInterstitialReady: () => ready,
+      preloadInterstitial: async () => {
+        ready = true;
+      },
+      showInterstitial: () =>
+        new Promise<boolean>((resolve) => {
+          setTimeout(() => resolve(true), INTERSTITIAL_SHOW_TIMEOUT_MS + 150);
+        }),
+    };
+    let timeoutCallbackCount = 0;
+    const timeoutRes = await showInterstitialAd({
+      placement: 'replay_restart',
+      force: true,
+      onAdComplete: () => {
+        timeoutCallbackCount += 1;
+      },
+    });
+    assert.equal(timeoutRes.shown, false);
+    assert.equal(timeoutRes.skippedReason, 'timeout');
+    assert.equal(timeoutCallbackCount, 1);
+    // Ensure background preload was triggered cleanly
+    await preloadRewardedAd('wish_roll');
+  } finally {
+    resetAdServiceForTests();
+    if (prevWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = prevWindow;
+    }
+  }
+});
+
+test('Progression locks all 4 categories except starters + equipped items, rotates Daily Rewards, and enforces 24h + 3-ad bonus', () => {
+  // Preserve already-equipped custom items on existing saves
+  const existingPrefs = {
+    ...getDefaultPreferences(),
+    tokenStyle: 'animal_lion' as const,
+    backgroundId: 'bg_royal_velvet',
+    boardThemeId: 'jungle',
+    diceStyle: 'gold',
+  };
+  const prog = createInitialProgression(existingPrefs);
+  assert.equal(isItemUnlocked(prog, 'tokens', 'default'), true);
+  assert.equal(isItemUnlocked(prog, 'tokens', 'animal_lion'), true);
+  assert.equal(isItemUnlocked(prog, 'tokens', 'animal_wolf'), false);
+  assert.equal(isItemUnlocked(prog, 'backgrounds', 'bg_royal_velvet'), true);
+  assert.equal(isItemUnlocked(prog, 'boardLayouts', 'jungle'), true);
+  assert.equal(isItemUnlocked(prog, 'diceLayouts', 'gold'), true);
+
+  // Clean starter-only progression rotates Day 1 Token -> Day 2 Background -> Day 3 Board Layout -> Day 4 Dice Layout
+  let state = createInitialProgression(getDefaultPreferences());
+  assert.equal(getCategoryUnlockCounts(state, 'tokens').unlocked, 1);
+  assert.equal(getCategoryUnlockCounts(state, 'backgrounds').unlocked, 1);
+  assert.equal(getCategoryUnlockCounts(state, 'boardLayouts').unlocked, 1);
+  assert.equal(getCategoryUnlockCounts(state, 'diceLayouts').unlocked, 1);
+
+  const dayMs = 24 * 60 * 60 * 1000;
+  const t0 = 1_700_000_000_000;
+  const claimedCategories: string[] = [];
+
+  for (let day = 0; day < 5; day++) {
+    const now = t0 + day * (dayMs + 1000);
+    const res = claimDailyReward(state, now);
+    assert.equal(res.claimed, true);
+    assert.ok(res.unlockedItem);
+    claimedCategories.push(res.unlockedItem.category);
+    state = res.nextState;
+
+    // Immediate second claim inside 24h must be blocked with HH:MM:SS countdown
+    const blocked = claimDailyReward(state, now + 5000);
+    assert.equal(blocked.claimed, false);
+    const status = getDailyRewardStatus(state, now + 5000);
+    assert.equal(status.canClaim, false);
+    assert.equal(status.formattedCountdown, formatCooldownHHMMSS(status.cooldownRemainingMs));
+    assert.match(status.formattedCountdown, /^\d{2}:\d{2}:\d{2}$/);
+  }
+
+  assert.deepEqual(claimedCategories, [
+    UNLOCK_ROTATION_ORDER[0],
+    UNLOCK_ROTATION_ORDER[1],
+    UNLOCK_ROTATION_ORDER[2],
+    UNLOCK_ROTATION_ORDER[3],
+    UNLOCK_ROTATION_ORDER[0],
+  ]);
+
+  // 3 bonus-progress ads unlock 1 item in next rotation category (backgrounds)
+  const b1 = recordBonusAdProgress(state, t0 + 6 * dayMs);
+  assert.equal(b1.unlockedItem, null);
+  assert.equal(b1.nextState.bonusAdProgress, 1);
+  const b2 = recordBonusAdProgress(b1.nextState, t0 + 6 * dayMs + 1000);
+  assert.equal(b2.unlockedItem, null);
+  assert.equal(b2.nextState.bonusAdProgress, 2);
+  const b3 = recordBonusAdProgress(b2.nextState, t0 + 6 * dayMs + 2000);
+  assert.ok(b3.unlockedItem);
+  assert.equal(b3.unlockedItem.category, 'backgrounds');
+  assert.equal(b3.nextState.bonusAdProgress, 0);
+
+  // Store updatePrefs rejects locked items and accepts unlocked items
+  const unlockedLion = unlockSpecificItem(b3.nextState, 'tokens', 'animal_lion', t0 + 7 * dayMs);
+  useGameStore.setState({
+    progression: unlockedLion,
+    prefs: getDefaultPreferences(),
+  });
+  useGameStore.getState().updatePrefs({ tokenStyle: 'animal_wolf' });
+  assert.equal(useGameStore.getState().prefs.tokenStyle, 'default');
+  useGameStore.getState().updatePrefs({ tokenStyle: 'animal_lion' });
+  assert.equal(useGameStore.getState().prefs.tokenStyle, 'animal_lion');
+});
+
+test('Wish flow enforces 4-roll delay, supports changing wish, and locks 1x per match (No More Wish)', () => {
+  const st0 = useGameStore.getState();
+  const fiveHumans = st0.players.map((p, i) => ({ ...p, isAI: false, name: `Human ${i + 1}` }));
+  useGameStore.setState({ players: fiveHumans });
+  useGameStore.getState().startLocalMatch(false);
+
+  // Initially no Wish set this match
+  assert.equal(useGameStore.getState().wishSetThisMatch[0], false);
+  assert.equal(useGameStore.getState().wishRollsRemaining[0], 0);
+  assert.equal(useGameStore.getState().wishUsedThisMatch[0], false);
+
+  // Setting Wish [6, 6] sanitizes to [6, 5] and starts 4-roll countdown
+  useGameStore.getState().setMatchWish(0, [6, 6]);
+  assert.equal(useGameStore.getState().wishSetThisMatch[0], true);
+  assert.equal(useGameStore.getState().wishRollsRemaining[0], 4);
+  assert.deepEqual(useGameStore.getState().players[0].wish, [6, 5]);
+
+  // Simulate 4 normal rolls decrementing 4 -> 3 -> 2 -> 1 -> 0 (even if useWish=true is attempted early)
+  for (let expectedAfter = 3; expectedAfter >= 0; expectedAfter--) {
+    useGameStore.setState({
+      currentPlayer: 0,
+      hasRolled: false,
+      isRolling: false,
+      isPaused: false,
+      adOverlayOpen: false,
+      turnAutoPlay: false,
+    });
+    useGameStore.getState().rollLocalDice(true);
+    assert.equal(useGameStore.getState().wishRollsRemaining[0], expectedAfter);
+    assert.equal(useGameStore.getState().wishUsedThisMatch[0], false);
+  }
+
+  // Changing Wish before rolling resets countdown back to 4
+  useGameStore.getState().setMatchWish(0, [4, 2]);
+  assert.equal(useGameStore.getState().wishRollsRemaining[0], 4);
+  assert.deepEqual(useGameStore.getState().players[0].wish, [4, 2]);
+
+  // Burn 4 rolls down to 0
+  for (let i = 0; i < 4; i++) {
+    useGameStore.setState({
+      currentPlayer: 0,
+      hasRolled: false,
+      isRolling: false,
+      isPaused: false,
+      adOverlayOpen: false,
+      turnAutoPlay: false,
+    });
+    useGameStore.getState().rollLocalDice(false);
+  }
+  assert.equal(useGameStore.getState().wishRollsRemaining[0], 0);
+
+  // At 0 remaining rolls, Roll the Wish grants exact [4, 2] and locks wishUsedThisMatch[0] = true
+  useGameStore.setState({
+    currentPlayer: 0,
+    hasRolled: false,
+    isRolling: false,
+    isPaused: false,
+    adOverlayOpen: false,
+    turnAutoPlay: false,
+  });
+  useGameStore.getState().rollLocalDice(true);
+  assert.deepEqual(useGameStore.getState().dice, [4, 2]);
+  assert.equal(useGameStore.getState().wishUsedThisMatch[0], true);
+
+  // Subsequent setMatchWish is blocked ("No More Wish")
+  useGameStore.getState().setMatchWish(0, [3, 1]);
+  assert.deepEqual(useGameStore.getState().players[0].wish, [4, 2]);
+  useGameStore.getState().exitMatchToMenu();
+});
+
+test('Local Pause/Resume and 1x Save Token work in Local/VS Bot and are disabled Online', () => {
+  const st0 = useGameStore.getState();
+  const setupPlayers = st0.players.map((p, i) => ({
+    ...p,
+    isAI: i !== 1, // Seat 0 is opponent, Seat 1 is human victim
+    name: i === 1 ? 'Human Victim' : `Bot ${i + 1}`,
+  }));
+  useGameStore.setState({ players: setupPlayers });
+  useGameStore.getState().startLocalMatch(false);
+
+  // 1. Pause & Resume in Local match
+  useGameStore.getState().pauseLocalMatch();
+  assert.equal(useGameStore.getState().isPaused, true);
+  assert.equal(useGameStore.getState().activeModal, 'paused');
+  // Rolling is blocked while paused
+  useGameStore.getState().rollLocalDice(false);
+  assert.equal(useGameStore.getState().isRolling, false);
+
+  useGameStore.getState().resumeLocalMatch();
+  assert.equal(useGameStore.getState().isPaused, false);
+  assert.equal(useGameStore.getState().activeModal, null);
+
+  // 2. 1x Save Token protects human pawn from capture once per match, second capture succeeds
+  // Put Seat 0 pawn at pos 5 -> moving 1 lands on pos 6 (shared track index matching Seat 1 pos 57? Let's use shared helper!)
+  const p0Path6 = 6; // Global ring cell for Seat 0 pos 6
+  const pawns = createInitialPawns();
+  pawns[0][0] = { status: 'on-path', pos: p0Path6 - 1 }; // Moves +1 to reach Seat 0 pos 6 (global cell = 6, non-safe)
+  // Find Seat 1 pos whose track coordinate matches Seat 0 pos 6
+  const pawnsCaptureCheck = createInitialPawns();
+  pawnsCaptureCheck[0][0] = { status: 'on-path', pos: 6 };
+  const s1Path = Array.from({ length: 64 }, (_, idx) => idx).find((pos) => {
+    const testPawns = createInitialPawns();
+    testPawns[0][0] = { status: 'on-path', pos: 5 };
+    testPawns[1][0] = { status: 'on-path', pos };
+    const res = executePawnMove(testPawns, createInitialPlayerStats(), 0, 0, 1, [1, 2], [1, 2]);
+    return res.capturedVictims.some((c) => c.playerIdx === 1);
+  });
+  assert.ok(typeof s1Path === 'number');
+
+  pawns[1][0] = { status: 'on-path', pos: s1Path };
+  useGameStore.setState({
+    pawns,
+    currentPlayer: 0,
+    hasRolled: true,
+    isRolling: false,
+    dice: [1, 2],
+    movesAvailable: [1, 2],
+    selectedDieIndex: 0,
+    userSelectedDie: true,
+    saveTokenUsedThisMatch: [false, false, false, false, false],
+  });
+
+  // Make Seat 0 human for direct tap capture
+  useGameStore.setState({
+    players: useGameStore.getState().players.map((p, i) => (i === 0 ? { ...p, isAI: false } : p)),
+  });
+  useGameStore.getState().handleLocalPawnTap(0, 0);
+  // Capture paused cleanly into Save Token prompt!
+  assert.equal(useGameStore.getState().activeModal, 'saveToken');
+  assert.equal(useGameStore.getState().pendingSaveToken?.victimSeat, 1);
+  assert.equal(useGameStore.getState().pawns[1][0].status, 'on-path');
+
+  // Victim chooses Save Token -> token stays protected on-path, saveTokenUsedThisMatch[1] becomes true
+  useGameStore.getState().resolveSaveToken('save');
+  assert.equal(useGameStore.getState().activeModal, null);
+  assert.equal(useGameStore.getState().saveTokenUsedThisMatch[1], true);
+  assert.equal(useGameStore.getState().pawns[1][0].status, 'on-path');
+  assert.equal(useGameStore.getState().pawns[0][0].pos, 6);
+
+  // Second capture on Seat 1 bypasses Save Token (1x limit spent) and captures immediately
+  const pawns2 = createInitialPawns();
+  pawns2[0][1] = { status: 'on-path', pos: 5 };
+  pawns2[1][0] = { status: 'on-path', pos: s1Path };
+  useGameStore.setState({
+    pawns: pawns2,
+    currentPlayer: 0,
+    hasRolled: true,
+    isRolling: false,
+    dice: [1, 2],
+    movesAvailable: [1, 2],
+    selectedDieIndex: 0,
+    userSelectedDie: true,
+    turnRequiredCaptures: 1,
+    turnCapturesMade: 0,
+    turnCandidatePawns: [1],
+  });
+  useGameStore.getState().handleLocalPawnTap(0, 1);
+  assert.equal(useGameStore.getState().activeModal, null);
+  assert.equal(useGameStore.getState().pawns[1][0].status, 'home');
+
+  // Online mode strictly disables pauseLocalMatch
+  useGameStore.setState({ isOnline: true, isPaused: false });
+  useGameStore.getState().pauseLocalMatch();
+  assert.equal(useGameStore.getState().isPaused, false);
+
+  useGameStore.setState({ isOnline: false });
+  useGameStore.getState().exitMatchToMenu();
+});
+
+test('Missed-Capture Penalty Protection keeps newcomer warning for first 3 matches, grants 2x saves in VS AI & private Online on Match 4+, and excludes Pass & Play', () => {
+  // Find Seat 1 pos matching Seat 0 pos 6 (non-safe capture square)
+  const s1Path = Array.from({ length: 64 }, (_, idx) => idx).find((pos) => {
+    const testPawns = createInitialPawns();
+    testPawns[0][0] = { status: 'on-path', pos: 5 };
+    testPawns[1][0] = { status: 'on-path', pos };
+    const res = executePawnMove(testPawns, createInitialPlayerStats(), 0, 0, 1, [1, 2], [1, 2]);
+    return res.capturedVictims.some((c) => c.playerIdx === 1);
+  });
+  assert.ok(typeof s1Path === 'number');
+
+  const st0 = useGameStore.getState();
+  const vsAiPlayers = st0.players.map((p, i) => ({
+    ...p,
+    isAI: i !== 0,
+    name: i === 0 ? 'VeteranHero' : `Bot ${i + 1}`,
+  }));
+  const passPlayPlayers = st0.players.map((p, i) => ({
+    ...p,
+    isAI: i >= 2,
+    name: i === 0 ? 'VeteranHero' : i === 1 ? 'Friend Two' : `Bot ${i + 1}`,
+  }));
+
+  const setupCompulsoryMissState = () => {
+    const pawns = createInitialPawns();
+    pawns[0][0] = { status: 'on-path', pos: 5 }; // Captures Seat 1 with +1
+    pawns[0][1] = { status: 'on-path', pos: 24 }; // Wrong non-capturing token
+    pawns[1][0] = { status: 'on-path', pos: s1Path };
+    useGameStore.setState({
+      pawns,
+      playerStats: createInitialPlayerStats(),
+      currentPlayer: 0,
+      hasRolled: true,
+      isRolling: false,
+      dice: [1, 3],
+      movesAvailable: [1],
+      selectedDieIndex: 0,
+      userSelectedDie: true,
+      turnRequiredCaptures: 1,
+      turnCapturesMade: 0,
+      turnCandidatePawns: [0],
+      turnSecondsLeft: 45,
+      turnAutoPlay: false,
+      activeModal: null,
+      pendingCoachMove: null,
+    });
+  };
+
+  // 1. First 3 matches (playedCount < 3) keep free 'coachSkip' warning instead of 'penaltySave'
+  useGameStore.setState({
+    players: vsAiPlayers,
+    prefs: { ...st0.prefs, captureWarningMode: 'first3', turnTimerEnabled: true, turnTimerDuration: 60 },
+    winStats: { ...st0.winStats, playerMatches: { VeteranHero: 2 } },
+  });
+  useGameStore.getState().startLocalMatch(false);
+  setupCompulsoryMissState();
+  useGameStore.getState().handleLocalPawnTap(0, 1);
+  assert.equal(useGameStore.getState().activeModal, 'coachSkip');
+  useGameStore.getState().setActiveModal(null);
+
+  // 2. Match 4+ (playedCount >= 3) in User vs AI opens 'penaltySave' (2x per match), pauses turn timer, leaves board untouched
+  useGameStore.setState({
+    winStats: { ...useGameStore.getState().winStats, playerMatches: { VeteranHero: 3 } },
+  });
+  useGameStore.getState().startLocalMatch(false);
+  setupCompulsoryMissState();
+
+  // Save #1
+  useGameStore.getState().handleLocalPawnTap(0, 1);
+  assert.equal(useGameStore.getState().activeModal, 'penaltySave');
+  assert.equal(useGameStore.getState().pawns[0][1].pos, 24);
+  assert.deepEqual(useGameStore.getState().movesAvailable, [1]);
+
+  // Local VS AI turn timer must stay paused while penaltySave modal or ad is open
+  useGameStore.getState().tickLocalTimer();
+  assert.equal(useGameStore.getState().turnSecondsLeft, 45);
+  useGameStore.getState().setAdOverlayOpen(true);
+  useGameStore.getState().tickLocalTimer();
+  assert.equal(useGameStore.getState().turnSecondsLeft, 45);
+  useGameStore.getState().setAdOverlayOpen(false);
+
+  useGameStore.getState().resolvePenaltySave('save');
+  assert.equal(useGameStore.getState().activeModal, null);
+  assert.equal(useGameStore.getState().penaltySaveUsedThisMatch[0], 1);
+  assert.equal(useGameStore.getState().pawns[0][0].status, 'on-path');
+  assert.equal(useGameStore.getState().pawns[0][1].pos, 24);
+
+  // Save #2
+  useGameStore.getState().handleLocalPawnTap(0, 1);
+  assert.equal(useGameStore.getState().activeModal, 'penaltySave');
+  useGameStore.getState().resolvePenaltySave('save');
+  assert.equal(useGameStore.getState().penaltySaveUsedThisMatch[0], 2);
+
+  // Attempt #3 in same match -> limit exhausted, wrong move executes immediately + applies missed-capture penalty
+  useGameStore.getState().handleLocalPawnTap(0, 1);
+  assert.equal(useGameStore.getState().activeModal, null);
+  assert.equal(useGameStore.getState().pawns[0][1].pos, 25);
+  assert.equal(useGameStore.getState().pawns[0][0].status, 'home'); // Penalized back to base
+  assert.equal(useGameStore.getState().playerStats[0].penalties, 1);
+
+  // 3. Accept Penalty executes wrong move and applies normal penalty
+  useGameStore.getState().startLocalMatch(false);
+  setupCompulsoryMissState();
+  useGameStore.getState().handleLocalPawnTap(0, 1);
+  assert.equal(useGameStore.getState().activeModal, 'penaltySave');
+  useGameStore.getState().resolvePenaltySave('accept');
+  assert.equal(useGameStore.getState().activeModal, null);
+  assert.equal(useGameStore.getState().penaltySaveUsedThisMatch[0], 0);
+  assert.equal(useGameStore.getState().pawns[0][1].pos, 25);
+  assert.equal(useGameStore.getState().pawns[0][0].status, 'home');
+
+  // 4. captureWarningMode 'always' preserves free coachSkip on Match 4+; 'off' disables all warnings
+  useGameStore.getState().updatePrefs({ captureWarningMode: 'always' });
+  useGameStore.getState().startLocalMatch(false);
+  setupCompulsoryMissState();
+  useGameStore.getState().handleLocalPawnTap(0, 1);
+  assert.equal(useGameStore.getState().activeModal, 'coachSkip');
+
+  useGameStore.getState().updatePrefs({ captureWarningMode: 'off' });
+  setupCompulsoryMissState();
+  useGameStore.getState().handleLocalPawnTap(0, 1);
+  assert.equal(useGameStore.getState().activeModal, null);
+  assert.equal(useGameStore.getState().pawns[0][0].status, 'home');
+
+  // 5. Shared-screen Pass & Play (>= 2 humans) on Match 4+ excludes penaltySave
+  useGameStore.setState({ players: passPlayPlayers });
+  useGameStore.getState().updatePrefs({ captureWarningMode: 'first3' });
+  useGameStore.getState().startLocalMatch(false);
+  setupCompulsoryMissState();
+  useGameStore.getState().handleLocalPawnTap(0, 1);
+  assert.equal(useGameStore.getState().activeModal, null);
+  assert.equal(useGameStore.getState().pawns[0][0].status, 'home');
+
+  // 6. Online Multiplayer privately intercepts BEFORE move is sent (returns false) and tracks 2x limit per seat
+  useGameStore.setState({
+    players: vsAiPlayers,
+    isOnline: true,
+    mySeat: 0,
+    penaltySaveUsedThisMatch: [0, 0, 0, 0, 0],
+  });
+  setupCompulsoryMissState();
+  const canSend1 = useGameStore.getState().attemptOnlineMoveWithCoachCheck(1, 1, 0);
+  assert.equal(canSend1, false);
+  assert.equal(useGameStore.getState().activeModal, 'penaltySave');
+  useGameStore.getState().resolvePenaltySave('save');
+  assert.equal(useGameStore.getState().penaltySaveUsedThisMatch[0], 1);
+
+  const canSend2 = useGameStore.getState().attemptOnlineMoveWithCoachCheck(1, 1, 0);
+  assert.equal(canSend2, false);
+  useGameStore.getState().resolvePenaltySave('save');
+  assert.equal(useGameStore.getState().penaltySaveUsedThisMatch[0], 2);
+
+  // Exhausted 2/2 -> online move is allowed through cleanly without modal
+  const canSend3 = useGameStore.getState().attemptOnlineMoveWithCoachCheck(1, 1, 0);
+  assert.equal(canSend3, true);
+  assert.equal(useGameStore.getState().activeModal, null);
+
+  useGameStore.setState({ isOnline: false });
+  useGameStore.getState().exitMatchToMenu();
+});
+
+
 
 
 

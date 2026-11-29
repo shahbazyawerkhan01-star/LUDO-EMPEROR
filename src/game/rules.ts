@@ -1050,6 +1050,7 @@ export function executePawnMove(
   steps: number,
   dice: number[],
   movesAvailable: number[],
+  protectedSeats?: Set<number>,
 ): StepMoveOutcome {
   const empty: StepMoveOutcome = {
     moved: false,
@@ -1094,6 +1095,7 @@ export function executePawnMove(
 
       for (let otherPIdx = 0; otherPIdx < 5; otherPIdx++) {
         if (otherPIdx === pIdx) continue;
+        if (protectedSeats?.has(otherPIdx)) continue;
         const otherPath = getPawnPath(otherPIdx);
         let otherCount = 0;
         pawns[otherPIdx].forEach((op) => {
@@ -1128,6 +1130,20 @@ export function executePawnMove(
     capturedVictims,
     wonMatch,
   };
+}
+
+export function previewMoveCapturedVictims(
+  pawns: PawnState[][],
+  pIdx: number,
+  pawnIdx: number,
+  steps: number,
+  dice: number[],
+  movesAvailable: number[],
+): Array<{ playerIdx: number; pawnIdx: number }> {
+  const simPawns = pawns.map((row) => row.map((p) => ({ ...p })));
+  const simStats = createInitialPlayerStats();
+  const out = executePawnMove(simPawns, simStats, pIdx, pawnIdx, steps, dice, movesAvailable);
+  return out.moved ? out.capturedVictims : [];
 }
 
 export function checkForWin(pawns: PawnState[][], pIdx: number): boolean {

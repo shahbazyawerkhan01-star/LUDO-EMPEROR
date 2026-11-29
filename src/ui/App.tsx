@@ -9,6 +9,7 @@ import { Hud } from './Hud';
 import { MainMenu } from './MainMenu';
 import { Modals } from './Modals';
 import { SetupScreen } from './SetupScreen';
+import { AdOverlay } from './AdOverlay';
 
 let bootInviteHandled = false;
 
@@ -60,6 +61,9 @@ export const App: React.FC = () => {
   const gameStarted = useGameStore((s) => s.gameStarted);
   const mySeat = useGameStore((s) => s.mySeat);
   const isOnline = useGameStore((s) => s.isOnline);
+  const isPaused = useGameStore((s) => s.isPaused);
+  const adOverlayOpen = useGameStore((s) => s.adOverlayOpen);
+  const activeModal = useGameStore((s) => s.activeModal);
 
   // Exact responsive fit-scale engine supporting both Web Landscape (1280x720) & Mobile Portrait (720x1280)
   const prevWindowLandscapeRef = useRef<boolean>(
@@ -394,6 +398,12 @@ export const App: React.FC = () => {
     layoutMetrics.logicalH,
   ]);
 
+  useEffect(() => {
+    sceneRef.current?.setPaused(
+      isPaused || adOverlayOpen || activeModal === 'saveToken' || (!isOnline && activeModal === 'penaltySave'),
+    );
+  }, [isPaused, adOverlayOpen, activeModal, isOnline]);
+
   const containerClass = layoutMetrics.isLandscape ? 'landscape' : '';
 
   return (
@@ -425,6 +435,7 @@ export const App: React.FC = () => {
           </div>
         )}
       </div>
+      <AdOverlay />
     </div>
   );
 };

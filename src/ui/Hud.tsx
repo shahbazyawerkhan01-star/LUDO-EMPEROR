@@ -13,6 +13,7 @@ import {
 } from '../game/rules';
 import { voiceNoteRecorder } from '../network/audioCapture';
 import { multiplayerClient } from '../network/multiplayerClient';
+import { preloadRewardedAd } from '../sdk/adService';
 import { useGameStore } from '../state/store';
 import { translate } from '../i18n';
 
@@ -198,11 +199,13 @@ export const Hud: React.FC<HudProps> = ({
     isTournament,
     isOnline,
     mySeat,
+    matchOver,
     turnSecondsLeft,
     turnAutoPlay,
     prefs,
+    wishSetThisMatch,
+    wishRollsRemaining,
     wishUsedThisMatch,
-    roomCode,
     onlineTimerConfig,
     speakingSeat,
     onlineSeats,
@@ -212,6 +215,8 @@ export const Hud: React.FC<HudProps> = ({
     selectDieIndex,
     rollLocalDice,
     setActiveModal,
+    openWishChoiceModal,
+    pauseLocalMatch,
     openProfileModal,
     openWhisperModal,
     toggleAiVoiceMute,
@@ -222,6 +227,14 @@ export const Hud: React.FC<HudProps> = ({
   } = useGameStore();
 
   const [isRecording, setIsRecording] = useState(() => voiceNoteRecorder.isRecording());
+
+  useEffect(() => {
+    void preloadRewardedAd('wish_set');
+    void preloadRewardedAd('wish_roll');
+    if (!isOnline) {
+      void preloadRewardedAd('save_token');
+    }
+  }, [isOnline]);
 
   useEffect(() => {
     const unsub = voiceNoteRecorder.subscribe(setIsRecording);
@@ -266,7 +279,17 @@ export const Hud: React.FC<HudProps> = ({
 
   const isMyTurn = isOnline ? mySeat === currentPlayer : !players[currentPlayer]?.isAI;
   const canRoll = isMyTurn && !hasRolled && !isRolling && !turnAutoPlay;
-  const wishAvailable = isMyTurn && !hasRolled && !isRolling && !turnAutoPlay && !wishUsedThisMatch[currentPlayer];
+  const canTapPause = !isOnline && !matchOver && !turnAutoPlay;
+
+  const wishSeat = isOnline
+    ? (mySeat ?? -1)
+    : (!players[currentPlayer]?.isAI
+        ? currentPlayer
+        : players.findIndex((p) => !p.isAI));
+  const hasHumanWishSeat = wishSeat >= 0 && wishSeat < 5 && !players[wishSeat]?.isAI;
+  const wishUsedForSeat = hasHumanWishSeat ? !!wishUsedThisMatch[wishSeat] : true;
+  const wishSetForSeat = hasHumanWishSeat ? !!wishSetThisMatch[wishSeat] : false;
+  const wishRollsLeftForSeat = hasHumanWishSeat ? (wishRollsRemaining[wishSeat] ?? 0) : 0;
 
   const timerEnabled = isOnline ? onlineTimerConfig.enabled : prefs.turnTimerEnabled;
   const timerDuration = isOnline ? onlineTimerConfig.duration : prefs.turnTimerDuration;
@@ -326,17 +349,6 @@ export const Hud: React.FC<HudProps> = ({
 
   return (
     <div style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 100 }}>
-      {/* Top-Left Play With Friends Button */}
-      <button
-        id="online-friends-btn-ingame"
-        type="button"
-        onClick={() => setActiveModal('lobby')}
-        className={isOnline ? 'online-mode' : ''}
-      >
-        <span>{isOnline ? '🟢' : '🌐'}</span>
-        <span>{roomCode ? `ROOM ${roomCode}` : 'PLAY WITH FRIENDS'}</span>
-      </button>
-
       {/* Clean All-Players Progress Bar (View-Only Progress % & Speaking Status) */}
       <div id="ai-judge-bar" className={isTournament ? 'tournament' : ''}>
         {allJudges.map((entry) => {
@@ -518,9 +530,26 @@ export const Hud: React.FC<HudProps> = ({
           );
         })}
 
-      {/* Turn Timer Bar */}
+      {/* Turn Timer Bar (Tap-to-Pause in Local / VS Bot ONLY; disabled Online) */}
       {timerEnabled && timerDuration > 0 && (
-        <div id="turn-timer-container">
+        <div
+          id="turn-timer-container"
+          className={canTapPause ? 'pausable' : ''}
+          role={canTapPause ? 'button' : undefined}
+          tabIndex={canTapPause ? 0 : undefined}
+          title={canTapPause ? 'Tap to Pause Match' : undefined}
+          onClick={canTapPause ? () => pauseLocalMatch() : undefined}
+          onKeyDown={
+            canTapPause
+              ? (e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    pauseLocalMatch();
+                  }
+                }
+              : undefined
+          }
+        >
           <div
             id="turn-timer-bar"
             className={
@@ -533,7 +562,11 @@ export const Hud: React.FC<HudProps> = ({
             style={{ width: `${timerPercent}%` }}
           />
           <div id="turn-timer-text">
-            {turnAutoPlay ? '🤖 Auto-playing...' : `⏳ ${turnSecondsLeft}s`}
+            {turnAutoPlay
+              ? '🤖 Auto-playing...'
+              : canTapPause
+                ? `⏸️ ⏳ ${turnSecondsLeft}s`
+                : `⏳ ${turnSecondsLeft}s`}
           </div>
         </div>
       )}
@@ -548,14 +581,33 @@ export const Hud: React.FC<HudProps> = ({
 
       {/* Bottom-Left Actions: Lucky Wish + Fullscreen/Ratio Toggle + Quick Chat */}
       <div id="bottom-left-actions">
-        {wishAvailable && (
+        {hasHumanWishSeat && (
           <button
             id="wish-btn"
             type="button"
-            onClick={() => handleRoll(true)}
-            title={`Use Lucky Wish (${players[currentPlayer]?.wish.join(' + ')})`}
+            disabled={wishUsedForSeat}
+            className={wishUsedForSeat ? 'wish-exhausted' : ''}
+            onClick={() => openWishChoiceModal(wishSeat)}
+            title={
+              wishUsedForSeat
+                ? 'No More Wish — already used this match'
+                : wishSetForSeat
+                  ? wishRollsLeftForSeat > 0
+                    ? `Wish (${players[wishSeat]?.wish.join(' + ')}) — ${wishRollsLeftForSeat} rolls left`
+                    : `Wish Ready (${players[wishSeat]?.wish.join(' + ')})`
+                  : 'Tap to Set Lucky Wish'
+            }
           >
-            <span>✨</span>
+            <span>{wishUsedForSeat ? '🚫' : '✨'}</span>
+            <span className="wish-btn-badge">
+              {wishUsedForSeat
+                ? 'No More Wish'
+                : wishSetForSeat
+                  ? wishRollsLeftForSeat > 0
+                    ? `${wishRollsLeftForSeat}r`
+                    : 'RDY'
+                  : 'WISH'}
+            </span>
           </button>
         )}
         <button

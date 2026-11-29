@@ -11,6 +11,13 @@ import { LANGUAGE_OPTIONS, translate } from '../i18n';
 import { voiceNoteRecorder } from '../network/audioCapture';
 import { multiplayerClient } from '../network/multiplayerClient';
 import { normalizeCameraTiltDeg, type TokenGenderMode, type TokenStyleId } from '../sdk/runSdk';
+import {
+  preloadInterstitialAd,
+  preloadRewardedAd,
+  showInterstitialAd,
+  showRewardedAd,
+} from '../sdk/adService';
+import { getCategoryUnlockCounts, isItemUnlocked } from '../sdk/progression';
 import { useGameStore } from '../state/store';
 import { ChatDrawerModal } from './ChatDrawerModal';
 import { MultiplayerLobbyModal } from './MultiplayerLobbyModal';
@@ -33,23 +40,41 @@ export const Modals: React.FC = () => {
     profileSeatIdx,
     wishSeatIdx,
     prefs,
+    progression,
     players,
     winStats,
+    gameStarted,
+    hasRolled,
+    isRolling,
+    currentPlayer,
     isTournament,
     isOnline,
     mySeat,
     onlineSeats,
     turnAutoPlay,
+    wishSetThisMatch,
+    wishRollsRemaining,
+    wishUsedThisMatch,
+    pendingCoachMove,
     pendingGulMove,
+    pendingSaveToken,
+    penaltySaveUsedThisMatch,
     incomingWhispers,
     chatMessages,
     whisperModalOpen,
     setActiveModal,
+    openWishModal,
+    setMatchWish,
+    rollLocalDice,
+    resumeLocalMatch,
+    resolveSaveToken,
+    unlockSettingItemAction,
     openWhisperModal,
     updatePrefs,
     updatePlayer,
     resetWinStats,
     confirmCoachSkipMove,
+    resolvePenaltySave,
     confirmGulChoice,
     speakPlayerText,
     toggleAiVoiceMute,
@@ -65,12 +90,33 @@ export const Modals: React.FC = () => {
 
   const [profileMsg, setProfileMsg] = useState('');
   const [wishSeat, setWishSeat] = useState(0);
+  const [wishDraft, setWishDraft] = useState<[number, number]>([6, 5]);
   const [recordingVoice, setRecordingVoice] = useState(() => voiceNoteRecorder.isRecording());
   const customMusicInputRef = React.useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setWishSeat(wishSeatIdx);
-  }, [wishSeatIdx]);
+    const cur = players[wishSeatIdx]?.wish || [6, 5];
+    setWishDraft([cur[0], cur[1]]);
+  }, [wishSeatIdx, activeModal]);
+
+  useEffect(() => {
+    if (activeModal === 'settings') {
+      void preloadRewardedAd('settings_unlock_tokens');
+      void preloadRewardedAd('settings_unlock_backgrounds');
+      void preloadRewardedAd('settings_unlock_boardLayouts');
+      void preloadRewardedAd('settings_unlock_diceLayouts');
+    } else if (activeModal === 'paused') {
+      void preloadInterstitialAd('timer_resume');
+    } else if (activeModal === 'saveToken') {
+      void preloadRewardedAd('save_token');
+    } else if (activeModal === 'penaltySave') {
+      void preloadRewardedAd('penalty_save');
+    } else if (activeModal === 'wishChoice') {
+      void preloadRewardedAd('wish_set');
+      void preloadRewardedAd('wish_roll');
+    }
+  }, [activeModal]);
 
   useEffect(() => {
     const unsub = voiceNoteRecorder.subscribe(setRecordingVoice);
@@ -178,160 +224,316 @@ export const Modals: React.FC = () => {
           </div>
 
           <div className="space-y-3 text-sm">
-            <div>
-              <label className="mb-1 block font-display text-xs font-bold text-[#f1c40f] uppercase">
-                Board Theme
-              </label>
-              <select
-                value={prefs.boardThemeId}
-                onChange={(e) => updatePrefs({ boardThemeId: e.target.value })}
-                className="w-full rounded-xl border border-white/20 bg-black/80 px-3 py-2.5 text-sm font-semibold text-white"
-              >
-                {Object.entries(BOARD_THEMES).map(([id, theme]) => (
-                  <option key={id} value={id}>
-                    {theme.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="mb-1 block font-display text-xs font-bold text-[#f1c40f] uppercase">
-                3D Dice Style
-              </label>
-              <select
-                value={prefs.diceStyle}
-                onChange={(e) => updatePrefs({ diceStyle: e.target.value })}
-                className="w-full rounded-xl border border-white/20 bg-black/80 px-3 py-2.5 text-sm font-semibold text-white"
-              >
-                {Object.entries(DICE_STYLES).map(([id, ds]) => (
-                  <option key={id} value={id}>
-                    {ds.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="mb-1 block font-display text-xs font-bold text-[#f1c40f] uppercase">
-                Token Style (3D Character, Animals &amp; SFX)
-              </label>
-              <select
-                value={prefs.tokenStyle ?? 'default'}
-                onChange={(e) => {
-                  const nextStyle = e.target.value as TokenStyleId;
-                  updatePrefs({ tokenStyle: nextStyle });
-                  const previewChar = resolveCharacterId(nextStyle, 0);
-                  if (previewChar) {
-                    const g = resolveCharacterGender(prefs.tokenGenderMode, players[0]?.gender);
-                    sfx.playCharacterAction(previewChar, g, 'preview');
-                  } else {
-                    sfx.play('move', 0.8);
-                  }
-                }}
-                className="w-full rounded-xl border border-white/20 bg-black/80 px-3 py-2.5 text-sm font-semibold text-white"
-              >
-                <optgroup label="Classic">
-                  {TOKEN_STYLE_OPTIONS.filter((o) => o.group === 'classic').map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </optgroup>
-                <optgroup label="3D Action Characters">
-                  {TOKEN_STYLE_OPTIONS.filter((o) => o.group === 'humans').map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </optgroup>
-                <optgroup label="Wild Animals (3D & Original Voice)">
-                  {TOKEN_STYLE_OPTIONS.filter((o) => o.group === 'animals').map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </optgroup>
-              </select>
-              <p className="mt-1 text-[11px] leading-snug text-white/70">
-                {(TOKEN_STYLE_OPTIONS.find((o) => o.value === (prefs.tokenStyle ?? 'default')) || TOKEN_STYLE_OPTIONS[0]).desc}
-              </p>
-
-              {(prefs.tokenStyle ?? 'default') !== 'default' && (
-                <div className="mt-2 flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 p-2">
-                  {prefs.tokenStyle !== 'animal_mix' && !isAnimalCharacter(prefs.tokenStyle) ? (
-                    <>
-                      <span className="mr-1 font-display text-[11px] font-bold text-white/80 uppercase">
-                        Mode:
-                      </span>
-                      {([
-                        { id: 'auto', label: 'Auto' },
-                        { id: 'girl', label: 'Girl' },
-                        { id: 'boy', label: 'Boy' },
-                      ] as const).map((gm) => {
-                        const active = (prefs.tokenGenderMode ?? 'auto') === gm.id;
-                        return (
-                          <button
-                            key={gm.id}
-                            type="button"
-                            onClick={() => {
-                              updatePrefs({ tokenGenderMode: gm.id as TokenGenderMode });
-                              const ch = resolveCharacterId(prefs.tokenStyle, 0);
-                              if (ch) {
-                                const g = resolveCharacterGender(gm.id, players[0]?.gender);
-                                sfx.playCharacterAction(ch, g, 'preview');
-                              }
-                            }}
-                            className="cursor-pointer rounded-lg border px-2.5 py-1 font-display text-[11px] font-bold transition-colors"
-                            style={{
-                              borderColor: active ? '#f1c40f' : 'rgba(255,255,255,0.2)',
-                              background: active ? 'rgba(241,196,15,0.24)' : 'rgba(255,255,255,0.06)',
-                              color: active ? '#f1c40f' : '#ffffff',
-                            }}
-                          >
-                            {gm.label}
-                          </button>
-                        );
-                      })}
-                    </>
-                  ) : (
-                    <span className="font-display text-[11px] font-bold text-[#fbbf24]">
-                      🐾 Wild Voice &amp; Gait Active
+            {/* Category 1: Board Layouts */}
+            {(() => {
+              const counts = getCategoryUnlockCounts(progression, 'boardLayouts');
+              return (
+                <div className="rounded-xl border border-white/12 bg-white/4 p-2.5 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-display text-xs font-bold text-[#f1c40f] uppercase">
+                      Board Layouts
                     </span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const ch = resolveCharacterId(prefs.tokenStyle, 0);
-                      if (ch) {
-                        const g = resolveCharacterGender(prefs.tokenGenderMode, players[0]?.gender);
-                        sfx.playCharacterAction(ch, g, 'preview');
-                      }
-                    }}
-                    className="ml-auto cursor-pointer rounded-lg border border-[#2ecc71]/60 bg-[#2ecc71]/20 px-2.5 py-1 font-display text-[11px] font-bold text-[#7bed9f] hover:bg-[#2ecc71]/30"
-                  >
-                    🔊 Preview
-                  </button>
+                    <span className="text-[11px] font-bold tabular-nums text-white/75">
+                      ({counts.unlocked}/{counts.total})
+                    </span>
+                  </div>
+                  <div className="max-h-[156px] space-y-1.5 overflow-y-auto pr-1">
+                    {Object.entries(BOARD_THEMES).map(([id, theme]) => {
+                      const unlocked = isItemUnlocked(progression, 'boardLayouts', id);
+                      const equipped = prefs.boardThemeId === id;
+                      return (
+                        <div
+                          key={id}
+                          className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 ${
+                            equipped
+                              ? 'border-[#f1c40f] bg-[#f1c40f]/15'
+                              : 'border-white/10 bg-black/50'
+                          }`}
+                        >
+                          <span className="truncate text-xs font-semibold text-white">
+                            {!unlocked ? '🔒 ' : ''}
+                            {theme.name}
+                          </span>
+                          {unlocked ? (
+                            <button
+                              type="button"
+                              disabled={equipped}
+                              onClick={() => updatePrefs({ boardThemeId: id })}
+                              className="shrink-0 cursor-pointer rounded-md px-2.5 py-1 font-display text-[11px] font-bold disabled:cursor-default"
+                              style={{
+                                background: equipped ? '#f1c40f' : 'rgba(255,255,255,0.12)',
+                                color: equipped ? '#0f172a' : '#fff',
+                              }}
+                            >
+                              {equipped ? 'Equipped' : 'Use'}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => unlockSettingItemAction('boardLayouts', id, theme.name, true)}
+                              className="shrink-0 cursor-pointer rounded-md border border-amber-400/50 bg-amber-500/20 px-2.5 py-1 font-display text-[11px] font-bold text-amber-200 hover:bg-amber-500/35"
+                            >
+                              Unlock (Ad)
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
-              )}
-            </div>
+              );
+            })()}
 
-            <div>
-              <label className="mb-1 block font-display text-xs font-bold text-[#f1c40f] uppercase">
-                Tabletop Background
-              </label>
-              <select
-                value={prefs.backgroundId}
-                onChange={(e) => updatePrefs({ backgroundId: e.target.value })}
-                className="w-full rounded-xl border border-white/20 bg-black/80 px-3 py-2.5 text-sm font-semibold text-white"
-              >
-                {BACKGROUNDS.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {/* Category 2: Dice Layouts */}
+            {(() => {
+              const counts = getCategoryUnlockCounts(progression, 'diceLayouts');
+              return (
+                <div className="rounded-xl border border-white/12 bg-white/4 p-2.5 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-display text-xs font-bold text-[#f1c40f] uppercase">
+                      Dice Layouts
+                    </span>
+                    <span className="text-[11px] font-bold tabular-nums text-white/75">
+                      ({counts.unlocked}/{counts.total})
+                    </span>
+                  </div>
+                  <div className="max-h-[156px] space-y-1.5 overflow-y-auto pr-1">
+                    {Object.entries(DICE_STYLES).map(([id, ds]) => {
+                      const unlocked = isItemUnlocked(progression, 'diceLayouts', id);
+                      const equipped = prefs.diceStyle === id;
+                      return (
+                        <div
+                          key={id}
+                          className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 ${
+                            equipped
+                              ? 'border-[#f1c40f] bg-[#f1c40f]/15'
+                              : 'border-white/10 bg-black/50'
+                          }`}
+                        >
+                          <span className="truncate text-xs font-semibold text-white">
+                            {!unlocked ? '🔒 ' : ''}
+                            {ds.name}
+                          </span>
+                          {unlocked ? (
+                            <button
+                              type="button"
+                              disabled={equipped}
+                              onClick={() => updatePrefs({ diceStyle: id })}
+                              className="shrink-0 cursor-pointer rounded-md px-2.5 py-1 font-display text-[11px] font-bold disabled:cursor-default"
+                              style={{
+                                background: equipped ? '#f1c40f' : 'rgba(255,255,255,0.12)',
+                                color: equipped ? '#0f172a' : '#fff',
+                              }}
+                            >
+                              {equipped ? 'Equipped' : 'Use'}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => unlockSettingItemAction('diceLayouts', id, ds.name, true)}
+                              className="shrink-0 cursor-pointer rounded-md border border-amber-400/50 bg-amber-500/20 px-2.5 py-1 font-display text-[11px] font-bold text-amber-200 hover:bg-amber-500/35"
+                            >
+                              Unlock (Ad)
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* Category 3: Token Skins */}
+            {(() => {
+              const counts = getCategoryUnlockCounts(progression, 'tokens');
+              const equipToken = (nextStyle: TokenStyleId) => {
+                updatePrefs({ tokenStyle: nextStyle });
+                const previewChar = resolveCharacterId(nextStyle, 0);
+                if (previewChar) {
+                  const g = resolveCharacterGender(prefs.tokenGenderMode, players[0]?.gender);
+                  sfx.playCharacterAction(previewChar, g, 'preview');
+                } else {
+                  sfx.play('move', 0.8);
+                }
+              };
+              return (
+                <div className="rounded-xl border border-white/12 bg-white/4 p-2.5 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-display text-xs font-bold text-[#f1c40f] uppercase">
+                      Tokens (3D Character, Animals &amp; SFX)
+                    </span>
+                    <span className="text-[11px] font-bold tabular-nums text-white/75">
+                      ({counts.unlocked}/{counts.total})
+                    </span>
+                  </div>
+                  <div className="max-h-[175px] space-y-1.5 overflow-y-auto pr-1">
+                    {TOKEN_STYLE_OPTIONS.map((opt) => {
+                      const unlocked = isItemUnlocked(progression, 'tokens', opt.value);
+                      const equipped = (prefs.tokenStyle ?? 'default') === opt.value;
+                      return (
+                        <div
+                          key={opt.value}
+                          className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 ${
+                            equipped
+                              ? 'border-[#f1c40f] bg-[#f1c40f]/15'
+                              : 'border-white/10 bg-black/50'
+                          }`}
+                        >
+                          <span className="truncate text-xs font-semibold text-white">
+                            {!unlocked ? '🔒 ' : ''}
+                            {opt.label}
+                          </span>
+                          {unlocked ? (
+                            <button
+                              type="button"
+                              disabled={equipped}
+                              onClick={() => equipToken(opt.value)}
+                              className="shrink-0 cursor-pointer rounded-md px-2.5 py-1 font-display text-[11px] font-bold disabled:cursor-default"
+                              style={{
+                                background: equipped ? '#f1c40f' : 'rgba(255,255,255,0.12)',
+                                color: equipped ? '#0f172a' : '#fff',
+                              }}
+                            >
+                              {equipped ? 'Equipped' : 'Use'}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => unlockSettingItemAction('tokens', opt.value, opt.label, true)}
+                              className="shrink-0 cursor-pointer rounded-md border border-amber-400/50 bg-amber-500/20 px-2.5 py-1 font-display text-[11px] font-bold text-amber-200 hover:bg-amber-500/35"
+                            >
+                              Unlock (Ad)
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <p className="text-[11px] leading-snug text-white/70">
+                    {(TOKEN_STYLE_OPTIONS.find((o) => o.value === (prefs.tokenStyle ?? 'default')) || TOKEN_STYLE_OPTIONS[0]).desc}
+                  </p>
+
+                  {(prefs.tokenStyle ?? 'default') !== 'default' && (
+                    <div className="flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 p-2">
+                      {prefs.tokenStyle !== 'animal_mix' && !isAnimalCharacter(prefs.tokenStyle) ? (
+                        <>
+                          <span className="mr-1 font-display text-[11px] font-bold text-white/80 uppercase">
+                            Mode:
+                          </span>
+                          {([
+                            { id: 'auto', label: 'Auto' },
+                            { id: 'girl', label: 'Girl' },
+                            { id: 'boy', label: 'Boy' },
+                          ] as const).map((gm) => {
+                            const active = (prefs.tokenGenderMode ?? 'auto') === gm.id;
+                            return (
+                              <button
+                                key={gm.id}
+                                type="button"
+                                onClick={() => {
+                                  updatePrefs({ tokenGenderMode: gm.id as TokenGenderMode });
+                                  const ch = resolveCharacterId(prefs.tokenStyle, 0);
+                                  if (ch) {
+                                    const g = resolveCharacterGender(gm.id, players[0]?.gender);
+                                    sfx.playCharacterAction(ch, g, 'preview');
+                                  }
+                                }}
+                                className="cursor-pointer rounded-lg border px-2.5 py-1 font-display text-[11px] font-bold transition-colors"
+                                style={{
+                                  borderColor: active ? '#f1c40f' : 'rgba(255,255,255,0.2)',
+                                  background: active ? 'rgba(241,196,15,0.24)' : 'rgba(255,255,255,0.06)',
+                                  color: active ? '#f1c40f' : '#ffffff',
+                                }}
+                              >
+                                {gm.label}
+                              </button>
+                            );
+                          })}
+                        </>
+                      ) : (
+                        <span className="font-display text-[11px] font-bold text-[#fbbf24]">
+                          🐾 Wild Voice &amp; Gait Active
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const ch = resolveCharacterId(prefs.tokenStyle, 0);
+                          if (ch) {
+                            const g = resolveCharacterGender(prefs.tokenGenderMode, players[0]?.gender);
+                            sfx.playCharacterAction(ch, g, 'preview');
+                          }
+                        }}
+                        className="ml-auto cursor-pointer rounded-lg border border-[#2ecc71]/60 bg-[#2ecc71]/20 px-2.5 py-1 font-display text-[11px] font-bold text-[#7bed9f] hover:bg-[#2ecc71]/30"
+                      >
+                        🔊 Preview
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
+            {/* Category 4: Board Backgrounds */}
+            {(() => {
+              const counts = getCategoryUnlockCounts(progression, 'backgrounds');
+              return (
+                <div className="rounded-xl border border-white/12 bg-white/4 p-2.5 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-display text-xs font-bold text-[#f1c40f] uppercase">
+                      Board Backgrounds
+                    </span>
+                    <span className="text-[11px] font-bold tabular-nums text-white/75">
+                      ({counts.unlocked}/{counts.total})
+                    </span>
+                  </div>
+                  <div className="max-h-[156px] space-y-1.5 overflow-y-auto pr-1">
+                    {BACKGROUNDS.map((b) => {
+                      const unlocked = isItemUnlocked(progression, 'backgrounds', b.id);
+                      const equipped = prefs.backgroundId === b.id;
+                      return (
+                        <div
+                          key={b.id}
+                          className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 ${
+                            equipped
+                              ? 'border-[#f1c40f] bg-[#f1c40f]/15'
+                              : 'border-white/10 bg-black/50'
+                          }`}
+                        >
+                          <span className="truncate text-xs font-semibold text-white">
+                            {!unlocked ? '🔒 ' : ''}
+                            {b.label}
+                          </span>
+                          {unlocked ? (
+                            <button
+                              type="button"
+                              disabled={equipped}
+                              onClick={() => updatePrefs({ backgroundId: b.id })}
+                              className="shrink-0 cursor-pointer rounded-md px-2.5 py-1 font-display text-[11px] font-bold disabled:cursor-default"
+                              style={{
+                                background: equipped ? '#f1c40f' : 'rgba(255,255,255,0.12)',
+                                color: equipped ? '#0f172a' : '#fff',
+                              }}
+                            >
+                              {equipped ? 'Equipped' : 'Use'}
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => unlockSettingItemAction('backgrounds', b.id, b.label, true)}
+                              className="shrink-0 cursor-pointer rounded-md border border-amber-400/50 bg-amber-500/20 px-2.5 py-1 font-display text-[11px] font-bold text-amber-200 hover:bg-amber-500/35"
+                            >
+                              Unlock (Ad)
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
 
             <div>
               <label className="mb-1 block font-display text-xs font-bold text-[#f1c40f] uppercase">
@@ -688,7 +890,149 @@ export const Modals: React.FC = () => {
       {/* 3. How To Play Modal */}
       {activeModal === 'howto' && <TutorialModal onClose={close} />}
 
-      {/* 4. Local Lucky Wish Modal */}
+      {/* 4a. Wish Choice Prompt (Prompt First -> Ad Before Action -> 4-Roll Delay / 1x Per Match) */}
+      {activeModal === 'wishChoice' && (() => {
+        const seat = wishSeat;
+        const player = players[seat];
+        const used = !!wishUsedThisMatch[seat];
+        const isSet = !!wishSetThisMatch[seat];
+        const rollsLeft = wishRollsRemaining[seat] ?? 0;
+        const wishPair = player?.wish || [6, 5];
+        const isMyRollTurn =
+          (isOnline
+            ? mySeat === currentPlayer && seat === mySeat
+            : currentPlayer === seat && !player?.isAI) &&
+          !hasRolled &&
+          !isRolling &&
+          !turnAutoPlay;
+        const canRollWishNow = isSet && !used && rollsLeft === 0 && isMyRollTurn;
+
+        return (
+          <div className="royal-modal-card w-full max-w-[420px] space-y-4">
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <h2 className="royal-modal-title text-2xl">✨ LUCKY WISH</h2>
+              <button
+                type="button"
+                onClick={close}
+                className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-white/25 bg-white/10 font-bold text-white"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-white/15 bg-white/5 p-3 text-xs text-white/85 space-y-1">
+              <div className="font-bold text-[#f1c40f]">
+                Seat {seat + 1}: {stripSeatTag(player?.name || `Player ${seat + 1}`)}
+              </div>
+              {used ? (
+                <div className="text-slate-300">
+                  Your 1x match Wish has already been rolled.
+                </div>
+              ) : isSet ? (
+                <div>
+                  Saved Wish:{' '}
+                  <strong className="text-[#f1c40f]">
+                    {wishPair[0]} + {wishPair[1]}
+                  </strong>{' '}
+                  •{' '}
+                  <span className="tabular-nums">
+                    {rollsLeft > 0
+                      ? `${rollsLeft} roll${rollsLeft === 1 ? '' : 's'} remaining before Roll unlocks`
+                      : 'Countdown complete — ready to roll on your turn!'}
+                  </span>
+                </div>
+              ) : (
+                <div>
+                  Set any dice pair (except 6 &amp; 6). Once saved, it unlocks after 4 rolls and can be rolled 1x per match.
+                </div>
+              )}
+            </div>
+
+            {used ? (
+              <button
+                type="button"
+                disabled
+                className="w-full cursor-not-allowed rounded-xl border border-white/20 bg-white/10 py-3 font-display text-base font-bold text-slate-300"
+              >
+                🚫 No More Wish
+              </button>
+            ) : !isSet ? (
+              <button
+                type="button"
+                onClick={() => {
+                  void showRewardedAd({
+                    placement: 'wish_set',
+                    label: 'Set Your Lucky Wish',
+                    onAdComplete: () => openWishModal(seat),
+                    onAdError: () => showToast('Watch the full ad to set your Wish.'),
+                  });
+                }}
+                className="w-full min-h-[46px] cursor-pointer rounded-xl bg-gradient-to-r from-amber-400 to-yellow-300 py-3 font-display text-base font-bold text-slate-950 shadow-lg hover:brightness-105"
+              >
+                🎬 Set the Wish (Watch Ad)
+              </button>
+            ) : (
+              <div className="space-y-2.5">
+                <button
+                  type="button"
+                  disabled={!canRollWishNow}
+                  onClick={() => {
+                    void showRewardedAd({
+                      placement: 'wish_roll',
+                      label: `Roll Lucky Wish (${wishPair[0]} & ${wishPair[1]})`,
+                      onAdComplete: () => {
+                        setActiveModal(null);
+                        if (isOnline) {
+                          multiplayerClient.rollDice(true);
+                        } else {
+                          rollLocalDice(true);
+                        }
+                      },
+                      onAdError: () => showToast('Watch the full ad to roll your Wish.'),
+                    });
+                  }}
+                  className="w-full min-h-[48px] cursor-pointer rounded-xl px-4 py-2.5 font-display text-sm font-bold transition disabled:cursor-not-allowed"
+                  style={{
+                    background: canRollWishNow
+                      ? 'linear-gradient(135deg, #27ae60, #2ecc71)'
+                      : 'rgba(255,255,255,0.1)',
+                    color: canRollWishNow ? '#052e16' : 'rgba(255,255,255,0.6)',
+                    border: canRollWishNow
+                      ? '1px solid rgba(110, 231, 183, 0.8)'
+                      : '1px solid rgba(255,255,255,0.2)',
+                  }}
+                >
+                  <div>🎲 Roll the Wish (Watch Ad)</div>
+                  <div className="text-[11px] font-semibold opacity-90 tabular-nums">
+                    {rollsLeft > 0
+                      ? `Locked: ${rollsLeft} roll${rollsLeft === 1 ? '' : 's'} remaining`
+                      : !isMyRollTurn
+                        ? 'Wait for your roll turn'
+                        : `Roll ${wishPair[0]} + ${wishPair[1]} now (1x per match)`}
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    void showRewardedAd({
+                      placement: 'wish_set',
+                      label: 'Change Lucky Wish',
+                      onAdComplete: () => openWishModal(seat),
+                      onAdError: () => showToast('Watch the full ad to change your Wish.'),
+                    });
+                  }}
+                  className="w-full min-h-[44px] cursor-pointer rounded-xl border border-amber-400/50 bg-amber-500/15 py-2.5 font-display text-sm font-bold text-amber-200 hover:bg-amber-500/25"
+                >
+                  ✏️ Change the Wish (Watch Ad) • Resets to 4 rolls
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
+      {/* 4b. Lucky Wish Picker Modal (Pre-Match Setup OR In-Match Ad-Unlocked Set/Change) */}
       {activeModal === 'wish' && (
         <div className="royal-modal-card w-full max-w-[420px] space-y-4">
           <div className="flex items-center justify-between border-b border-white/10 pb-3">
@@ -703,20 +1047,33 @@ export const Modals: React.FC = () => {
           </div>
 
           <p className="text-xs text-white/75">
-            Choose each player&apos;s one-time guaranteed dice wish. Double 6 (6, 6) is blocked.
+            {gameStarted
+              ? 'Choose your 2 dice numbers (6 & 6 blocked). Saving starts a 4-roll countdown before rolling.'
+              : "Choose each player's preset dice wish. Double 6 (6, 6) is blocked."}
           </p>
 
-          <select
-            value={wishSeat}
-            onChange={(e) => setWishSeat(Number(e.target.value))}
-            className="w-full rounded-xl border border-white/20 bg-black/80 px-3 py-2.5 text-sm font-semibold text-white"
-          >
-            {players.map((p, i) => (
-              <option key={i} value={i}>
-                Seat {i + 1}: {stripSeatTag(p.name)} ({p.wish.join(' + ')})
-              </option>
-            ))}
-          </select>
+          {!gameStarted ? (
+            <select
+              value={wishSeat}
+              onChange={(e) => {
+                const nextSeat = Number(e.target.value);
+                setWishSeat(nextSeat);
+                const cur = players[nextSeat]?.wish || [6, 5];
+                setWishDraft([cur[0], cur[1]]);
+              }}
+              className="w-full rounded-xl border border-white/20 bg-black/80 px-3 py-2.5 text-sm font-semibold text-white"
+            >
+              {players.map((p, i) => (
+                <option key={i} value={i}>
+                  Seat {i + 1}: {stripSeatTag(p.name)} ({p.wish.join(' + ')})
+                </option>
+              ))}
+            </select>
+          ) : (
+            <div className="rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs font-bold text-[#f1c40f]">
+              Seat {wishSeat + 1}: {stripSeatTag(players[wishSeat]?.name || '')}
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-3">
             {[0, 1].map((dieIdx) => (
@@ -726,19 +1083,28 @@ export const Modals: React.FC = () => {
                 </span>
                 <div className="grid grid-cols-3 gap-1.5">
                   {[1, 2, 3, 4, 5, 6].map((n) => {
-                    const active = players[wishSeat]?.wish[dieIdx] === n;
+                    const active = gameStarted
+                      ? wishDraft[dieIdx] === n
+                      : players[wishSeat]?.wish[dieIdx] === n;
                     return (
                       <button
                         key={n}
                         type="button"
                         onClick={() => {
-                          const cur = [...players[wishSeat].wish] as [number, number];
+                          const base = gameStarted
+                            ? wishDraft
+                            : (players[wishSeat]?.wish || [6, 5]);
+                          const cur = [...base] as [number, number];
                           cur[dieIdx] = n;
                           if (cur[0] === 6 && cur[1] === 6) {
                             cur[1] = 5;
                             showToast('(6, 6) not allowed — adjusted to (6, 5)');
                           }
-                          updatePlayer(wishSeat, { wish: cur });
+                          if (gameStarted) {
+                            setWishDraft(cur);
+                          } else {
+                            updatePlayer(wishSeat, { wish: cur });
+                          }
                         }}
                         className="h-10 cursor-pointer rounded-xl font-display text-base font-bold"
                         style={{
@@ -758,10 +1124,16 @@ export const Modals: React.FC = () => {
 
           <button
             type="button"
-            onClick={close}
+            onClick={() => {
+              if (gameStarted) {
+                setMatchWish(wishSeat, wishDraft);
+              } else {
+                close();
+              }
+            }}
             className="w-full cursor-pointer rounded-xl bg-[#27ae60] py-3 font-display text-base font-bold text-white"
           >
-            CONFIRM WISH
+            {gameStarted ? 'SAVE WISH (4-ROLL DELAY)' : 'CONFIRM WISH'}
           </button>
         </div>
       )}
@@ -1033,6 +1405,71 @@ export const Modals: React.FC = () => {
         </div>
       )}
 
+      {/* 6b. Missed-Capture Penalty Protection (Match 4+, 2x per Match, VS AI & Private Online) */}
+      {activeModal === 'penaltySave' && !turnAutoPlay && pendingCoachMove && (() => {
+        const seatIdx = isOnline && mySeat !== null ? mySeat : currentPlayer;
+        const used = penaltySaveUsedThisMatch[seatIdx] ?? 0;
+        const remainingSaves = Math.max(0, 2 - used);
+        return (
+          <div className="royal-modal-card w-full max-w-[410px] space-y-4 text-center">
+            <div className="flex items-center justify-between">
+              <span className="rounded-lg border border-amber-400/50 bg-amber-500/20 px-2.5 py-1 font-display text-xs font-bold text-amber-200">
+                Penalty Protection
+              </span>
+              <span className="rounded-lg border border-emerald-400/50 bg-emerald-500/20 px-2.5 py-1 font-display text-xs font-bold tabular-nums text-emerald-200">
+                Saves Left This Match: {remainingSaves} / 2
+              </span>
+            </div>
+            <div className="text-4xl">🛡️</div>
+            <h2 className="royal-modal-title text-xl">MISSED-CAPTURE PENALTY!</h2>
+            <p className="text-xs font-semibold leading-relaxed text-white/85">
+              A compulsory capture is available on the track. Playing this move will trigger a missed-capture penalty sending your candidate token(s) back to base!
+            </p>
+            <div className="grid grid-cols-1 gap-2.5 pt-1">
+              <button
+                type="button"
+                id="penalty-save-ad-btn"
+                disabled={turnAutoPlay || remainingSaves <= 0}
+                onClick={() => {
+                  void showRewardedAd({
+                    placement: 'penalty_save',
+                    label: 'Save Yourself from Capture Penalty',
+                    onAdComplete: () => resolvePenaltySave('save'),
+                    onAdError: () => showToast('Ad closed early — penalty not saved.'),
+                  });
+                }}
+                className="w-full min-h-[48px] cursor-pointer rounded-xl bg-gradient-to-r from-amber-400 to-yellow-300 py-3 font-display text-base font-bold text-slate-950 shadow-lg hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                🎬 Watch Ad &amp; Save Yourself
+              </button>
+              <button
+                type="button"
+                id="accept-penalty-btn"
+                disabled={turnAutoPlay}
+                onClick={() => {
+                  const st = useGameStore.getState();
+                  const pending = st.pendingCoachMove;
+                  resolvePenaltySave('accept');
+                  if (
+                    st.isOnline &&
+                    pending &&
+                    !st.matchOver &&
+                    st.mySeat === st.currentPlayer &&
+                    st.hasRolled &&
+                    !st.turnAutoPlay
+                  ) {
+                    multiplayerClient.movePawn(pending.pawnIdx, pending.steps, pending.dieIdx);
+                  }
+                }}
+                className="w-full min-h-[42px] cursor-pointer rounded-xl border border-rose-400/50 bg-rose-500/25 py-2.5 font-display text-sm font-bold text-rose-100 hover:bg-rose-500/40"
+              >
+                Accept Penalty
+              </button>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* 7. Gul or Pass Choice (Crystal Mirror-Glass Window) */}
       {activeModal === 'gulPass' && pendingGulMove && !turnAutoPlay && (
         <div className="mirror-message-card w-full max-w-[400px] space-y-4 text-center">
@@ -1127,6 +1564,88 @@ export const Modals: React.FC = () => {
           >
             🔒 COMING SOON — STAY TUNED
           </button>
+        </div>
+      )}
+
+      {/* 9. Local / VS Bot Game Paused Modal (Disabled Online) */}
+      {activeModal === 'paused' && !isOnline && (
+        <div className="royal-modal-card w-full max-w-[390px] space-y-4 text-center">
+          <div className="text-4xl">⏸️</div>
+          <h2 className="royal-modal-title text-2xl">GAME PAUSED</h2>
+          <p className="text-sm text-white/80">
+            Gameplay, animations, and the turn countdown timer are paused.
+          </p>
+          <div className="space-y-2.5 pt-1">
+            <button
+              type="button"
+              id="resume-match-btn"
+              onClick={() => {
+                void showInterstitialAd({
+                  placement: 'timer_resume',
+                  label: 'Resuming Match',
+                  onAdComplete: () => resumeLocalMatch(),
+                  onAdError: () => resumeLocalMatch(),
+                });
+              }}
+              className="w-full min-h-[46px] cursor-pointer rounded-xl bg-gradient-to-r from-emerald-500 to-green-400 py-3 font-display text-base font-bold text-slate-950 shadow-lg hover:brightness-105"
+            >
+              ▶ RESUME MATCH
+            </button>
+            <button
+              type="button"
+              onClick={exitMatchToMenu}
+              className="w-full min-h-[42px] cursor-pointer rounded-xl border border-white/25 bg-white/10 py-2.5 font-display text-sm font-bold text-white hover:bg-white/20"
+            >
+              Exit to Main Menu
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 10. Local / VS Bot 1x Save Token Prompt (Disabled Online) */}
+      {activeModal === 'saveToken' && !isOnline && pendingSaveToken && (
+        <div className="royal-modal-card w-full max-w-[410px] space-y-4 text-center">
+          <div className="flex items-center justify-between">
+            <span className="rounded-lg border border-amber-400/50 bg-amber-500/20 px-2.5 py-1 font-display text-xs font-bold text-amber-200">
+              1x Match Shield
+            </span>
+            <span className="rounded-lg border border-rose-400/50 bg-rose-500/20 px-2.5 py-1 font-display text-xs font-bold tabular-nums text-rose-200">
+              ⏳ {pendingSaveToken.secondsLeft}s
+            </span>
+          </div>
+          <div className="text-4xl">🛡️</div>
+          <h2 className="royal-modal-title text-2xl">SAVE YOUR TOKEN?</h2>
+          <p className="text-sm text-white/85 leading-relaxed">
+            <strong>{pendingSaveToken.victimName}</strong>&apos;s token is about to be captured! Watch a short ad to protect it from returning to base (1x per match).
+          </p>
+          <div className="grid grid-cols-1 gap-2.5 pt-1">
+            <button
+              type="button"
+              id="save-token-ad-btn"
+              onClick={() => {
+                void showRewardedAd({
+                  placement: 'save_token',
+                  label: `Save ${pendingSaveToken.victimName}'s Token`,
+                  onAdComplete: () => resolveSaveToken('save'),
+                  onAdError: () => {
+                    showToast('Ad closed early — token not saved.');
+                    resolveSaveToken('accept');
+                  },
+                });
+              }}
+              className="w-full min-h-[48px] cursor-pointer rounded-xl bg-gradient-to-r from-amber-400 to-yellow-300 py-3 font-display text-base font-bold text-slate-950 shadow-lg hover:brightness-105"
+            >
+              🎬 Save Token (Watch Ad)
+            </button>
+            <button
+              type="button"
+              id="accept-capture-btn"
+              onClick={() => resolveSaveToken('accept')}
+              className="w-full min-h-[42px] cursor-pointer rounded-xl border border-white/25 bg-white/10 py-2.5 font-display text-sm font-bold text-white hover:bg-white/20"
+            >
+              Accept Capture
+            </button>
+          </div>
         </div>
       )}
 
