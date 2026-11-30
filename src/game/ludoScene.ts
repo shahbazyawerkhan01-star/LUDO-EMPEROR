@@ -16,6 +16,7 @@ import {
   getTokenLocomotionMode,
   isAnimalCharacter,
   isMarvelHeroCharacter,
+  MARVEL_HERO_TOKENS,
   resolveCharacterGender,
   resolveCharacterId,
   type CharacterArchetypeId,
@@ -1034,10 +1035,23 @@ export class LudoScene {
 
     if (next.gameStarted && inferredWinner >= 0 && this.lastWinnerTriggered !== inferredWinner) {
       this.lastWinnerTriggered = inferredWinner;
+      const winnerCharId = resolveCharacterId(
+        next.tokenStyle,
+        inferredWinner,
+        next.seatTokenOverrides,
+      );
+      const winnerGender = resolveCharacterGender(
+        next.tokenGenderMode,
+        next.players[inferredWinner]?.gender,
+      );
       if (!this.paused) {
         sfx.playVictoryCelebration();
+        if (winnerCharId) {
+          sfx.playCharacterAction(winnerCharId, winnerGender, 'center_home');
+        }
+        this.callbacks.onTokenHomeCelebration?.(inferredWinner, 'center_home');
       }
-      this.triggerVictoryFireworks(inferredWinner);
+      this.triggerVictoryFireworks(inferredWinner, winnerCharId);
     }
 
     this.snapshot = next;
@@ -2938,9 +2952,29 @@ export class LudoScene {
     );
   }
 
-  public triggerVictoryFireworks(winnerIdx: number): void {
+  public triggerVictoryFireworks(
+    winnerIdx: number,
+    charId?: CharacterArchetypeId | null,
+  ): void {
     if (!this.initialized || this.destroyed) return;
     const seatColor = this.getSeatColorHex(winnerIdx);
+    const resolvedChar =
+      charId !== undefined
+        ? charId
+        : this.snapshot
+          ? resolveCharacterId(
+              this.snapshot.tokenStyle,
+              winnerIdx,
+              this.snapshot.seatTokenOverrides,
+            )
+          : null;
+    const heroMeta =
+      resolvedChar && isMarvelHeroCharacter(resolvedChar)
+        ? MARVEL_HERO_TOKENS.find((m) => m.id === resolvedChar) || null
+        : null;
+    const heroAccent = heroMeta?.accentHex ?? seatColor;
+    const boost = heroMeta ? 1.18 : 1;
+
     const hub = this.worldToScreen(0, 0, 26);
     const baseWorld = this.getCenterOfBase(winnerIdx);
     const baseScreen = this.worldToScreen(baseWorld.x, baseWorld.y, 24);
@@ -2948,17 +2982,19 @@ export class LudoScene {
     this.winAnimationPending = true;
     this.winAnimationStartMs = now;
 
-    const salvoPalette = [seatColor, 0xf1c40f, 0x00d4ff, 0x2ecc71, 0xff4757, 0xc084fc];
+    const salvoPalette = [heroAccent, seatColor, 0xf1c40f, 0x00d4ff, 0x2ecc71, 0xff4757, 0xc084fc];
     const salvoPoints: Array<{ x: number; y: number; delay: number; color: number; count: number; scale: number }> = [
-      { x: hub.x, y: hub.y, delay: 0, color: seatColor, count: 68, scale: 1.25 },
-      { x: baseScreen.x, y: baseScreen.y, delay: 160, color: 0xf1c40f, count: 58, scale: 1.15 },
-      { x: this.logicalW * 0.25, y: this.logicalH * 0.28, delay: 320, color: salvoPalette[2], count: 52, scale: 1.05 },
-      { x: this.logicalW * 0.75, y: this.logicalH * 0.28, delay: 500, color: seatColor, count: 52, scale: 1.05 },
-      { x: this.logicalW * 0.5, y: this.logicalH * 0.2, delay: 740, color: salvoPalette[3], count: 62, scale: 1.2 },
-      { x: baseScreen.x + (Math.random() - 0.5) * 50, y: baseScreen.y - 24, delay: 980, color: salvoPalette[4], count: 54, scale: 1.1 },
-      { x: hub.x + (Math.random() - 0.5) * 60, y: hub.y - 28, delay: 1260, color: salvoPalette[5], count: 64, scale: 1.2 },
-      { x: this.logicalW * 0.36, y: this.logicalH * 0.34, delay: 1540, color: 0xf1c40f, count: 50, scale: 1.05 },
-      { x: this.logicalW * 0.64, y: this.logicalH * 0.34, delay: 1780, color: seatColor, count: 56, scale: 1.15 },
+      { x: hub.x, y: hub.y, delay: 0, color: heroAccent, count: Math.round(74 * boost), scale: 1.3 * boost },
+      { x: baseScreen.x, y: baseScreen.y, delay: 140, color: 0xf1c40f, count: Math.round(62 * boost), scale: 1.18 * boost },
+      { x: this.logicalW * 0.25, y: this.logicalH * 0.28, delay: 280, color: salvoPalette[3], count: 56, scale: 1.08 * boost },
+      { x: this.logicalW * 0.75, y: this.logicalH * 0.28, delay: 440, color: heroAccent, count: 58, scale: 1.12 * boost },
+      { x: this.logicalW * 0.5, y: this.logicalH * 0.2, delay: 680, color: seatColor, count: 68, scale: 1.24 * boost },
+      { x: this.logicalW * 0.16, y: this.logicalH * 0.44, delay: 860, color: heroAccent, count: 52, scale: 1.1 * boost },
+      { x: this.logicalW * 0.84, y: this.logicalH * 0.44, delay: 1020, color: 0xf1c40f, count: 52, scale: 1.1 * boost },
+      { x: baseScreen.x + (Math.random() - 0.5) * 50, y: baseScreen.y - 24, delay: 1200, color: salvoPalette[5], count: 56, scale: 1.12 },
+      { x: hub.x + (Math.random() - 0.5) * 60, y: hub.y - 28, delay: 1440, color: heroAccent, count: 66, scale: 1.22 },
+      { x: this.logicalW * 0.36, y: this.logicalH * 0.34, delay: 1680, color: 0xf1c40f, count: 54, scale: 1.08 },
+      { x: this.logicalW * 0.64, y: this.logicalH * 0.34, delay: 1900, color: seatColor, count: 58, scale: 1.16 },
     ];
 
     for (const pt of salvoPoints) {
@@ -2971,7 +3007,7 @@ export class LudoScene {
           y: pt.y,
           color: pt.color,
           count: pt.count,
-          ringRadius: 82 * pt.scale,
+          ringRadius: 84 * pt.scale,
           scale: pt.scale,
           playSound: true,
         });

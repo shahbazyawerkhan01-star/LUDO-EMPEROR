@@ -429,6 +429,7 @@ export class RoomManager {
       fillBots: room.fillBots,
       secretWhispers: room.secretWhispers,
       timerConfig: room.timerConfig,
+      startedAt: room.startedAt,
       seats: seatsOut,
       voiceParticipants: this.getVoiceParticipantsList(room),
       match: room.match,
@@ -467,6 +468,7 @@ export class RoomManager {
         seats: state.seats,
         timerConfig: room.timerConfig,
         hostSeatIndex: room.hostSeatIndex,
+        startedAt: room.startedAt,
         actionSeq: state.actionSeq,
         serverTime: state.serverTime,
         messageCount: ++room.messageCount,
@@ -1052,16 +1054,18 @@ export class RoomManager {
     if (winSeat?.isAI || winSeat?.tempBotTakeover) {
       this.emitAiDialogue(room, winnerIdx, 'win');
     }
+    const durationSec = room.startedAt ? Math.max(1, Math.floor((Date.now() - room.startedAt) / 1000)) : 0;
     this.io.to(`ludo:${room.code}`).emit('ludo:match_ended', {
       winner: winnerIdx,
       rankings,
+      startedAt: room.startedAt,
+      durationSec,
       actionSeq: room.actionSeq,
       serverTime: Date.now(),
       messageCount: ++room.messageCount,
     });
 
     const humanCount = Object.values(room.seats).filter((s) => s && !s.isAI).length;
-    const durationSec = room.startedAt ? Math.floor((Date.now() - room.startedAt) / 1000) : 0;
 
     if (
       humanCount >= this.recordsConfig.minHumanPlayers &&
@@ -1652,6 +1656,7 @@ export class RoomManager {
         matchState: room.match,
         timerConfig: room.timerConfig,
         hostSeatIndex: room.hostSeatIndex,
+        startedAt: room.startedAt,
         actionSeq: state.actionSeq,
         serverTime: state.serverTime,
         messageCount: ++room.messageCount,

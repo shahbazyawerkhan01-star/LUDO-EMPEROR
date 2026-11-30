@@ -1143,12 +1143,12 @@
 }
 
 #game-container.landscape #setup-title {
-  font-size: 48px;
+  font-size: 44px;
 }
 
 .setup-subtitle {
   color: rgba(255, 255, 255, 0.8);
-  margin: 4px 0 22px 0;
+  margin: 4px 0 18px 0;
   font-family: 'Fredoka', sans-serif;
   font-size: 22px;
   text-shadow: 0 2px 4px rgba(0, 0, 0, 0.5);
@@ -1156,20 +1156,20 @@
 }
 
 #game-container.landscape .setup-subtitle {
-  margin-bottom: 12px;
-  font-size: 18px;
+  margin-bottom: 10px;
+  font-size: 17px;
 }
 
 .feature-badges {
   display: flex;
   gap: 15px;
-  margin-bottom: 34px;
+  margin-bottom: 24px;
   flex-wrap: wrap;
   justify-content: center;
 }
 
 #game-container.landscape .feature-badges {
-  margin-bottom: 14px;
+  margin-bottom: 10px;
 }
 
 .feature-badge {
@@ -1202,6 +1202,14 @@
   align-items: center;
 }
 
+.main-menu-side-col {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
 .daily-reward-card {
   width: 85%;
   max-width: 440px;
@@ -1211,6 +1219,11 @@
   padding: 13px 16px;
   backdrop-filter: blur(12px);
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+}
+
+.daily-missions-pill {
+  width: 85%;
+  max-width: 440px;
 }
 
 #game-container.landscape .main-menu-layout-grid {
@@ -1227,27 +1240,35 @@
   width: 100%;
 }
 
-#game-container.landscape .daily-reward-card {
+#game-container.landscape .main-menu-side-col {
+  width: 100%;
+}
+
+#game-container.landscape .daily-reward-card,
+#game-container.landscape .daily-missions-pill {
   width: 100%;
   max-width: none;
+}
+
+#game-container.landscape .daily-reward-card {
   padding: 16px;
 }
 
 .main-menu-btn {
   width: 85%;
   max-width: 440px;
-  padding: 20px 24px;
-  margin: 8px 0;
+  padding: 15px 22px;
+  margin: 6px 0;
   background: rgba(255, 255, 255, 0.08);
   border: 2px solid rgba(255, 255, 255, 0.15);
   border-radius: 20px;
   color: white;
   font-family: 'Fredoka', sans-serif;
-  font-size: 26px;
+  font-size: 24px;
   font-weight: 600;
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: 18px;
   cursor: pointer;
   transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
   backdrop-filter: blur(15px);
@@ -1260,9 +1281,9 @@
 #game-container.landscape .main-menu-btn {
   width: 100%;
   max-width: 580px;
-  padding: 11px 20px;
-  margin: 4px 0;
-  font-size: 20px;
+  padding: 8px 18px;
+  margin: 3.5px 0;
+  font-size: 18px;
 }
 
 .main-menu-btn::after {
@@ -1288,13 +1309,13 @@
 }
 
 .main-menu-btn .btn-icon {
-  font-size: 42px;
+  font-size: 36px;
   filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.3));
   flex-shrink: 0;
 }
 
 #game-container.landscape .main-menu-btn .btn-icon {
-  font-size: 32px;
+  font-size: 26px;
 }
 
 .main-menu-btn .btn-subtitle {

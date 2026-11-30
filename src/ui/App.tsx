@@ -10,6 +10,7 @@ import { MainMenu } from './MainMenu';
 import { Modals } from './Modals';
 import { SetupScreen } from './SetupScreen';
 import { AdOverlay } from './AdOverlay';
+import { TokenSpotlightOverlay } from './TokenSpotlightOverlay';
 
 let bootInviteHandled = false;
 
@@ -314,6 +315,9 @@ export const App: React.FC = () => {
       onWinAnimationComplete: () => {
         useGameStore.getState().setWinAnimationCompleted(true);
       },
+      onTokenHomeCelebration: (seatIdx, kind) => {
+        useGameStore.getState().triggerTokenCelebration(seatIdx, kind);
+      },
     });
 
     sceneRef.current = scene;
@@ -435,6 +439,7 @@ export const App: React.FC = () => {
               onToggleAspectRatio={handleToggleAspectRatio}
               nameplates={nameplates}
             />
+            <TokenSpotlightOverlay />
           </>
         )}
 

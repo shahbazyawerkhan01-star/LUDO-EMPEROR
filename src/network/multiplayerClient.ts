@@ -46,6 +46,10 @@ class MultiplayerClient {
   private manualSessionPending = false;
   private didTryAutoReconnect = false;
 
+  public get myPlayerIndex(): number {
+    return useGameStore.getState().mySeat ?? 0;
+  }
+
   constructor() {
     if (typeof window !== 'undefined') {
       try {
@@ -143,6 +147,7 @@ class MultiplayerClient {
           secretWhispers: st.secretWhispers,
           hostSeatIndex: payload.hostSeatIndex ?? st.hostSeatIndex,
           timerConfig: payload.timerConfig || st.onlineTimerConfig,
+          startedAt: payload.startedAt ?? null,
           seats: payload.seats || st.onlineSeats,
           match: payload.matchState,
           actionSeq: payload.actionSeq,
@@ -162,6 +167,7 @@ class MultiplayerClient {
           secretWhispers: st.secretWhispers,
           hostSeatIndex: payload.hostSeatIndex ?? st.hostSeatIndex,
           timerConfig: payload.timerConfig || st.onlineTimerConfig,
+          startedAt: payload.startedAt ?? null,
           seats: payload.seats || st.onlineSeats,
           match: payload.matchState,
           actionSeq: payload.actionSeq,
@@ -202,10 +208,18 @@ class MultiplayerClient {
       });
     });
 
-    sock.on('ludo:match_ended', (payload: { winner: number; rankings: RankingEntry[] }) => {
-      voiceCallManager.leaveCall({ notifyServer: false, silent: true });
-      useGameStore.getState().applyServerMatchEnded(payload);
-    });
+    sock.on(
+      'ludo:match_ended',
+      (payload: {
+        winner: number;
+        rankings: RankingEntry[];
+        startedAt?: number | null;
+        durationSec?: number | null;
+      }) => {
+        voiceCallManager.leaveCall({ notifyServer: false, silent: true });
+        useGameStore.getState().applyServerMatchEnded(payload);
+      },
+    );
 
     sock.on('ludo:chat', (msg) => {
       const st = useGameStore.getState();

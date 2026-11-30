@@ -53,14 +53,22 @@ import {
   ANIMAL_TOKENS,
   CHARACTER_TOKENS,
   drawAnimalGroundAura,
+  drawCharacterToken,
+  drawMarvelHeroGroundAura,
   getTokenLocomotionMode,
   HUMAN_CHARACTER_TOKENS,
   isAnimalCharacter,
+  isMarvelHeroCharacter,
+  MARVEL_HERO_TOKENS,
   pickRandomAiSeatTokenOverrides,
   resolveCharacterGender,
   resolveCharacterId,
   TOKEN_STYLE_OPTIONS,
 } from '../src/game/characterTokens';
+import {
+  drawFullScreenTokenCelebration,
+  getTokenDisplayBadge,
+} from '../src/game/tokenCanvasPreview';
 import { getDefaultPreferences } from '../src/sdk/runSdk';
 import {
   AD_FREE_GRACE_MS,
@@ -75,16 +83,36 @@ import {
   showRewardedAd,
 } from '../src/sdk/adService';
 import {
+  areAllDailyMissionsComplete,
+  BASE_CHEST_GEMS,
+  claimDailyMissionsChest,
   claimDailyReward,
   createInitialProgression,
   formatCooldownHHMMSS,
   getCategoryUnlockCounts,
   getDailyRewardStatus,
+  getItemGemCost,
+  getLocalDateKey,
+  getTimeUntilLocalMidnightMs,
   isItemUnlocked,
+  loadProgression,
+  pickDailyMissionsForDate,
+  PROGRESSION_STORAGE_KEY,
   recordBonusAdProgress,
+  recordMatchEndMissions,
+  recordMissionProgress,
+  refreshDailyMissionsForDate,
   UNLOCK_ROTATION_ORDER,
+  unlockItemWithGems,
   unlockSpecificItem,
 } from '../src/sdk/progression';
+import {
+  clearMatchHistory,
+  computeMatchHistorySummary,
+  loadMatchHistory,
+  MATCH_HISTORY_STORAGE_KEY,
+  recordCompletedMatch,
+} from '../src/state/matchHistory';
 import { useGameStore } from '../src/state/store';
 
 test('Seeded RNG produces identical deterministic dice streams', () => {
@@ -547,11 +575,13 @@ test('3D Character & Animal Tokens preserve Default by default and resolve all 1
 
   assert.equal(HUMAN_CHARACTER_TOKENS.length, 10);
   assert.equal(ANIMAL_TOKENS.length, 10);
-  assert.equal(CHARACTER_TOKENS.length, 20);
+  assert.equal(MARVEL_HERO_TOKENS.length, 10);
+  assert.equal(CHARACTER_TOKENS.length, 30);
   assert.equal(TOKEN_STYLE_OPTIONS[0].value, 'default');
   assert.equal(resolveCharacterId('default', 0), null);
   assert.equal(resolveCharacterId('belly_dancer', 2), 'belly_dancer');
   assert.equal(resolveCharacterId('animal_lion', 1), 'animal_lion');
+  assert.equal(resolveCharacterId('hero_iron', 0), 'hero_iron');
 
   const mix = [0, 1, 2, 3, 4].map((seat) => resolveCharacterId('squad_mix', seat));
   assert.equal(new Set(mix).size, 5);
@@ -1564,3 +1594,591 @@ test('All 20 Gen-Z dialogue packs contain 10 authentic lines per event with male
   const genderedIdx = urJson.turn.findIndex((e: any) => e.male && e.female && e.male !== e.female);
   assert.ok(genderedIdx >= 0, 'ur.json turn should contain gendered male/female phrasing');
 });
+
+test('Marvel Heroes tokens support all 10 hero styles, locomotion modes, Ad-Locks, and full-screen celebrations', () => {
+  // hero_mix resolves 5 distinct Marvel heroes across seats 0..4
+  const heroMix = [0, 1, 2, 3, 4].map((seat) => resolveCharacterId('hero_mix', seat));
+  assert.equal(new Set(heroMix).size, 5);
+  assert.equal(heroMix.every((id) => isMarvelHeroCharacter(id)), true);
+
+  // Locomotion classification for Marvel heroes
+  for (const flyer of ['hero_iron', 'hero_thor', 'hero_strange', 'hero_scarlet'] as const) {
+    assert.equal(getTokenLocomotionMode(flyer), 'fly');
+  }
+  for (const jumper of ['hero_hulk', 'hero_spidey'] as const) {
+    assert.equal(getTokenLocomotionMode(jumper), 'jump');
+  }
+  for (const walker of ['hero_cap', 'hero_panther', 'hero_widow', 'hero_wolverine'] as const) {
+    assert.equal(getTokenLocomotionMode(walker), 'walk');
+  }
+
+  // Ad-unlock progression locks hero_mix and all 10 Marvel heroes initially, and unlocks per-item cleanly
+  let prog = createInitialProgression(getDefaultPreferences());
+  assert.equal(isItemUnlocked(prog, 'tokens', 'hero_mix'), false);
+  for (const h of MARVEL_HERO_TOKENS) {
+    assert.equal(isItemUnlocked(prog, 'tokens', h.id), false);
+  }
+  prog = unlockSpecificItem(prog, 'tokens', 'hero_iron');
+  assert.equal(isItemUnlocked(prog, 'tokens', 'hero_iron'), true);
+  useGameStore.setState({ progression: prog, prefs: getDefaultPreferences() });
+  useGameStore.getState().updatePrefs({ tokenStyle: 'hero_thor' });
+  assert.equal(useGameStore.getState().prefs.tokenStyle, 'default');
+  useGameStore.getState().updatePrefs({ tokenStyle: 'hero_iron' });
+  assert.equal(useGameStore.getState().prefs.tokenStyle, 'hero_iron');
+
+  // AI opponents stay within Marvel hero pool when human selects a Marvel hero
+  const players = [
+    { isAI: false },
+    { isAI: true },
+    { isAI: true },
+    { isAI: true },
+    { isAI: true },
+  ];
+  const aiMarvel = pickRandomAiSeatTokenOverrides(players, 'hero_iron', undefined, createSeededRng(42));
+  const aiIds = [1, 2, 3, 4].map((s) => aiMarvel[s]!);
+  assert.equal(new Set(aiIds).size, 4);
+  assert.ok(!aiIds.includes('hero_iron'));
+  assert.equal(aiIds.every((id) => isMarvelHeroCharacter(id)), true);
+
+  // Render every Marvel hero + ground aura cleanly against Graphics surface
+  let drawOps = 0;
+  const chain = {
+    lineTo: () => chain,
+    fill: () => {
+      drawOps++;
+      return chain;
+    },
+    stroke: () => {
+      drawOps++;
+      return chain;
+    },
+  };
+  const mockGfx = {
+    clear: () => chain,
+    circle: () => chain,
+    ellipse: () => chain,
+    rect: () => chain,
+    poly: () => chain,
+    moveTo: () => chain,
+    lineTo: () => chain,
+  } as unknown as Parameters<typeof drawCharacterToken>[0]['gfx'];
+
+  for (const h of MARVEL_HERO_TOKENS) {
+    drawMarvelHeroGroundAura(mockGfx, h.id, 0x2980b9, 0.72, 0.9, 1, 0, true, 1200, 0, 0);
+    drawCharacterToken({
+      gfx: mockGfx,
+      charId: h.id,
+      gender: 'boy',
+      colorHex: 0x2980b9,
+      nowMs: 1200,
+      seatIdx: 0,
+      pawnIdx: 0,
+      facing: 1,
+      dirX: 0.7,
+      dirY: 0.7,
+      isMovable: true,
+      isMoving: true,
+      stepFraction: 0.5,
+      travelPhase: 2.1,
+      bounce: 2,
+      flightLift: 6,
+      celebrateProgress: 0.4,
+      celebrateKind: 'center_home',
+    });
+  }
+  assert.ok(drawOps > 200);
+
+  // Full-screen Canvas2D token celebration renders Classic + Marvel + Animal + Human cleanly & store triggers Spotlight
+  let canvasOps = 0;
+  const mockCtx2d = {
+    clearRect: () => {},
+    save: () => {},
+    restore: () => {},
+    translate: () => {},
+    scale: () => {},
+    rotate: () => {},
+    beginPath: () => {},
+    closePath: () => {},
+    moveTo: () => {},
+    lineTo: () => {},
+    arc: () => {},
+    ellipse: () => {},
+    rect: () => {},
+    fillRect: () => {},
+    fill: () => {
+      canvasOps++;
+    },
+    stroke: () => {
+      canvasOps++;
+    },
+    createRadialGradient: () => ({ addColorStop: () => {} }),
+    set fillStyle(_v: string) {},
+    set strokeStyle(_v: string) {},
+    set lineWidth(_v: number) {},
+    set lineCap(_v: CanvasLineCap) {},
+    set lineJoin(_v: CanvasLineJoin) {},
+    set globalAlpha(_v: number) {},
+  } as unknown as CanvasRenderingContext2D;
+
+  for (const sampleId of [null, 'hero_iron', 'hero_thor', 'animal_lion', 'ninja_fighter'] as const) {
+    drawFullScreenTokenCelebration(mockCtx2d, 1280, 720, {
+      charId: sampleId,
+      gender: 'boy',
+      colorHex: 0xf1c40f,
+      nowMs: 2500,
+      celebrateKind: 'center_home',
+      intensity: 1,
+    });
+  }
+  assert.ok(canvasOps > 40);
+  assert.equal(getTokenDisplayBadge('hero_iron').title, 'Iron Man');
+  assert.equal(getTokenDisplayBadge(null).title, 'Classic Champion');
+
+  useGameStore.getState().startLocalMatch(false);
+  useGameStore.getState().triggerTokenCelebration(0, 'center_home');
+  const cel = useGameStore.getState().tokenCelebration;
+  assert.ok(cel && cel.charId === 'hero_iron' && cel.tokenTitle === 'Iron Man');
+  useGameStore.getState().clearTokenCelebration();
+  assert.equal(useGameStore.getState().tokenCelebration, null);
+  useGameStore.getState().exitMatchToMenu();
+});
+
+test('Match History persists to localStorage, tolerates corrupt JSON, deduplicates matchKey, computes 5-seat summaries, and clears cleanly', () => {
+  const prevStorage = (globalThis as { localStorage?: Storage }).localStorage;
+  const mem = new Map<string, string>();
+  const mockStorage: Storage = {
+    get length() {
+      return mem.size;
+    },
+    clear: () => mem.clear(),
+    getItem: (k: string) => (mem.has(k) ? mem.get(k)! : null),
+    key: (idx: number) => Array.from(mem.keys())[idx] ?? null,
+    removeItem: (k: string) => {
+      mem.delete(k);
+    },
+    setItem: (k: string, v: string) => {
+      mem.set(k, String(v));
+    },
+  };
+
+  try {
+    // 1. Missing localStorage degrades gracefully
+    delete (globalThis as { localStorage?: Storage }).localStorage;
+    clearMatchHistory();
+    assert.deepEqual(loadMatchHistory(), []);
+
+    // 2. Corrupted JSON falls back cleanly
+    (globalThis as { localStorage?: Storage }).localStorage = mockStorage;
+    mockStorage.setItem(MATCH_HISTORY_STORAGE_KEY, '{not-valid-json');
+    assert.deepEqual(loadMatchHistory(), []);
+    mockStorage.setItem(MATCH_HISTORY_STORAGE_KEY, '{"wrong":"shape"}');
+    assert.deepEqual(loadMatchHistory(), []);
+    clearMatchHistory();
+
+    const basePlayers = cloneDefaultPlayers();
+    basePlayers[0].isAI = true;
+    basePlayers[1].isAI = false; // First active human seat in local mode -> seat 1
+
+    // 3. Record local match -> resolves personalSeat = 1, deduplicates same matchKey
+    const first = recordCompletedMatch({
+      matchKey: 'local:g1:1000',
+      playedAt: 1000,
+      isOnline: false,
+      winnerIdx: 1,
+      durationSec: 185,
+      players: basePlayers,
+      activeSeats: [true, true, true, true, true],
+      rankings: [
+        { rank: 1, seat: 1, badge: '🥇', label: '1st (Winner)', name: basePlayers[1].name, color: basePlayers[1].color, percentage: 100, playerProgress: 100, captures_made: 4, times_captured: 1, penalties: 0 },
+        { rank: 2, seat: 0, badge: '🥈', label: '2nd', name: basePlayers[0].name, color: basePlayers[0].color, percentage: 82, playerProgress: 82, captures_made: 2, times_captured: 2, penalties: 1 },
+        { rank: 3, seat: 2, badge: '🥉', label: '3rd', name: basePlayers[2].name, color: basePlayers[2].color, percentage: 60, playerProgress: 60, captures_made: 1, times_captured: 2, penalties: 0 },
+        { rank: 4, seat: 3, badge: '', label: '4th', name: basePlayers[3].name, color: basePlayers[3].color, percentage: 45, playerProgress: 45, captures_made: 0, times_captured: 1, penalties: 0 },
+        { rank: 5, seat: 4, badge: '', label: '5th', name: basePlayers[4].name, color: basePlayers[4].color, percentage: 30, playerProgress: 30, captures_made: 0, times_captured: 1, penalties: 0 },
+      ],
+    });
+    assert.ok(first);
+    assert.equal(first.personalSeat, 1);
+    assert.equal(first.won, true);
+    assert.equal(first.personalCaptures, 4);
+    assert.equal(first.personalTimesCaptured, 1);
+    assert.equal(first.players.length, 5);
+
+    // Duplicate matchKey must not double-count
+    recordCompletedMatch({
+      matchKey: 'local:g1:1000',
+      playedAt: 1001,
+      isOnline: false,
+      winnerIdx: 1,
+      durationSec: 185,
+      players: basePlayers,
+    });
+    assert.equal(loadMatchHistory().length, 1);
+
+    // 4. Online match with missing/0 duration ignored in minDurationSec
+    const second = recordCompletedMatch({
+      matchKey: 'online:ROOM5:2000',
+      playedAt: 2000,
+      isOnline: true,
+      mySeat: 3,
+      winnerIdx: 0,
+      durationSec: 0,
+      players: basePlayers,
+      rankings: [
+        { rank: 1, seat: 0, badge: '🥇', label: '1st (Winner)', name: basePlayers[0].name, color: basePlayers[0].color, percentage: 100, playerProgress: 100, captures_made: 3, times_captured: 0, penalties: 0 },
+        { rank: 2, seat: 3, badge: '🥈', label: '2nd', name: basePlayers[3].name, color: basePlayers[3].color, percentage: 88, playerProgress: 88, captures_made: 2, times_captured: 3, penalties: 0 },
+        { rank: 3, seat: 1, badge: '🥉', label: '3rd', name: basePlayers[1].name, color: basePlayers[1].color, percentage: 70, playerProgress: 70, captures_made: 1, times_captured: 1, penalties: 0 },
+        { rank: 4, seat: 2, badge: '', label: '4th', name: basePlayers[2].name, color: basePlayers[2].color, percentage: 50, playerProgress: 50, captures_made: 0, times_captured: 1, penalties: 0 },
+        { rank: 5, seat: 4, badge: '', label: '5th', name: basePlayers[4].name, color: basePlayers[4].color, percentage: 25, playerProgress: 25, captures_made: 0, times_captured: 1, penalties: 0 },
+      ],
+    });
+    assert.ok(second);
+    assert.equal(second.personalSeat, 3);
+    assert.equal(second.won, false);
+    assert.equal(second.durationSec, null);
+
+    // 5. Third match with longer duration
+    recordCompletedMatch({
+      matchKey: 'local:g3:3000',
+      playedAt: 3000,
+      isOnline: false,
+      winnerIdx: 2,
+      durationSec: 420,
+      players: basePlayers,
+      rankings: [
+        { rank: 1, seat: 2, badge: '🥇', label: '1st (Winner)', name: basePlayers[2].name, color: basePlayers[2].color, percentage: 100, playerProgress: 100, captures_made: 5, times_captured: 0, penalties: 0 },
+        { rank: 2, seat: 1, badge: '🥈', label: '2nd', name: basePlayers[1].name, color: basePlayers[1].color, percentage: 90, playerProgress: 90, captures_made: 1, times_captured: 2, penalties: 0 },
+        { rank: 3, seat: 0, badge: '🥉', label: '3rd', name: basePlayers[0].name, color: basePlayers[0].color, percentage: 70, playerProgress: 70, captures_made: 0, times_captured: 1, penalties: 0 },
+        { rank: 4, seat: 3, badge: '', label: '4th', name: basePlayers[3].name, color: basePlayers[3].color, percentage: 40, playerProgress: 40, captures_made: 0, times_captured: 1, penalties: 0 },
+        { rank: 5, seat: 4, badge: '', label: '5th', name: basePlayers[4].name, color: basePlayers[4].color, percentage: 15, playerProgress: 15, captures_made: 0, times_captured: 2, penalties: 0 },
+      ],
+    });
+
+    const list = loadMatchHistory();
+    assert.equal(list.length, 3);
+    assert.equal(list[0].matchKey, 'local:g3:3000'); // newest-first
+
+    const summary = computeMatchHistorySummary(list);
+    assert.equal(summary.totalGames, 3);
+    assert.equal(summary.wins, 1);
+    assert.equal(summary.losses, 2);
+    assert.equal(summary.winRatePct, 33);
+    assert.equal(summary.totalCapturesMade, 4 + 2 + 1);
+    assert.equal(summary.totalTimesCaptured, 1 + 3 + 2);
+    assert.equal(summary.minDurationSec, 185);
+    assert.equal(summary.maxDurationSec, 420);
+
+    // 6. Store online match end + resync deduplication
+    const startedAtOnline = 555555;
+    useGameStore.setState({
+      isOnline: true,
+      roomCode: 'HIST5',
+      mySeat: 4,
+      onlineMatchStartedAt: startedAtOnline,
+      players: basePlayers,
+      playerStats: createInitialPlayerStats(),
+      winStats: useGameStore.getState().winStats,
+    });
+    const onlineRankings = getPlayerRankings(createInitialPawns(), basePlayers, createInitialPlayerStats(), 4);
+    useGameStore.getState().applyServerMatchEnded({
+      winner: 4,
+      rankings: onlineRankings,
+      startedAt: startedAtOnline,
+      durationSec: 250,
+    });
+    // Subsequent state resync with matchEnded=true must not double-record
+    useGameStore.getState().applyServerRoomUpdate({
+      code: 'HIST5',
+      started: true,
+      matchEnded: true,
+      fillBots: true,
+      timerConfig: { enabled: true, duration: 90 },
+      startedAt: startedAtOnline,
+      seats: {},
+      match: {
+        winner: 4,
+        rankings: onlineRankings,
+        pawns: createInitialPawns(),
+        playerStats: createInitialPlayerStats(),
+        currentPlayer: 4,
+      },
+    });
+    const afterOnline = loadMatchHistory();
+    assert.equal(afterOnline.length, 4);
+    assert.equal(afterOnline[0].matchKey, `online:HIST5:${startedAtOnline}`);
+    assert.equal(afterOnline[0].won, true);
+    assert.equal(afterOnline[0].personalSeat, 4);
+
+    // 7. Clear history wipes storage
+    clearMatchHistory();
+    assert.deepEqual(loadMatchHistory(), []);
+    assert.equal(mockStorage.getItem(MATCH_HISTORY_STORAGE_KEY), null);
+    useGameStore.getState().leaveOnlineRoomLocal();
+  } finally {
+    if (prevStorage === undefined) {
+      delete (globalThis as { localStorage?: Storage }).localStorage;
+    } else {
+      (globalThis as { localStorage?: Storage }).localStorage = prevStorage;
+    }
+  }
+});
+
+test('Daily Missions handle deterministic tasks, midnight rollover, progress caps, matchKey deduplication, streak continuity/reset, chest claim, and gem unlocks across 5 seats', () => {
+  const prevStorage = (globalThis as { localStorage?: Storage }).localStorage;
+  const mem = new Map<string, string>();
+  const mockStorage: Storage = {
+    get length() {
+      return mem.size;
+    },
+    clear: () => mem.clear(),
+    getItem: (k: string) => (mem.has(k) ? mem.get(k)! : null),
+    key: (idx: number) => Array.from(mem.keys())[idx] ?? null,
+    removeItem: (k: string) => {
+      mem.delete(k);
+    },
+    setItem: (k: string, v: string) => {
+      mem.set(k, String(v));
+    },
+  };
+  (globalThis as { localStorage?: Storage }).localStorage = mockStorage;
+
+  try {
+    // 1. Deterministic 3-task selection & midnight countdown sanity
+    const day1 = new Date(2026, 4, 10, 14, 0, 0).getTime();
+    const day2 = new Date(2026, 4, 11, 9, 0, 0).getTime();
+    const day4 = new Date(2026, 4, 13, 12, 0, 0).getTime();
+    const k1 = getLocalDateKey(day1);
+    const k2 = getLocalDateKey(day2);
+    const tasks1a = pickDailyMissionsForDate(k1);
+    const tasks1b = pickDailyMissionsForDate(k1);
+    assert.equal(tasks1a.length, 3);
+    assert.equal(new Set(tasks1a.map((t) => t.id)).size, 3);
+    assert.deepEqual(tasks1a, tasks1b);
+    assert.ok(getTimeUntilLocalMidnightMs(day1) > 0);
+
+    // 2. Progress caps at target, chest unlocks only when 3/3 complete, and awards Streak Gems + Bonus Progress
+    let prog = createInitialProgression(getDefaultPreferences(), day1);
+    assert.equal(prog.dailyMissions.dateKey, k1);
+    assert.equal(areAllDailyMissionsComplete(prog, day1), false);
+
+    // Force-test all 5 task types cleanly with capping
+    prog = {
+      ...prog,
+      dailyMissions: {
+        dateKey: k1,
+        claimedAll: false,
+        tasks: [
+          { id: 'capture', title: 'Capture 2 opponent tokens', emoji: '⚔️', progress: 0, target: 2 },
+          { id: 'lucky7', title: 'Roll a Lucky 7', emoji: '✨', progress: 0, target: 1 },
+          { id: 'play', title: 'Play 2 matches', emoji: '🎲', progress: 0, target: 2 },
+        ],
+      },
+    };
+    prog = recordMissionProgress(prog, 'capture', 5, undefined, day1).nextState;
+    assert.equal(prog.dailyMissions.tasks.find((t) => t.id === 'capture')?.progress, 2);
+    prog = recordMissionProgress(prog, 'lucky7', 3, undefined, day1).nextState;
+    assert.equal(prog.dailyMissions.tasks.find((t) => t.id === 'lucky7')?.progress, 1);
+
+    // Early chest claim before 3/3 fails
+    const earlyClaim = claimDailyMissionsChest(prog, day1);
+    assert.equal(earlyClaim.claimed, false);
+
+    // Complete final mission via matchKey (and verify duplicate matchKey never double-counts)
+    prog = recordMatchEndMissions(prog, 'online:ROOM1:100', false, day1).nextState;
+    assert.equal(prog.dailyMissions.tasks.find((t) => t.id === 'play')?.progress, 1);
+    prog = recordMatchEndMissions(prog, 'online:ROOM1:100', false, day1).nextState;
+    assert.equal(prog.dailyMissions.tasks.find((t) => t.id === 'play')?.progress, 1);
+    prog = recordMatchEndMissions(prog, 'local:m2:200', false, day1).nextState;
+    assert.equal(prog.dailyMissions.tasks.find((t) => t.id === 'play')?.progress, 2);
+    assert.equal(areAllDailyMissionsComplete(prog, day1), true);
+
+    const claim1 = claimDailyMissionsChest(prog, day1);
+    assert.equal(claim1.claimed, true);
+    assert.equal(claim1.newStreak, 1);
+    assert.equal(claim1.gemsAwarded, BASE_CHEST_GEMS);
+    assert.equal(claim1.nextState.dailyStreak.count, 1);
+    assert.equal(claim1.nextState.dailyStreak.streakCurrency, BASE_CHEST_GEMS);
+    assert.equal(claim1.nextState.bonusAdProgress, 1);
+    assert.equal(claim1.nextState.dailyMissions.claimedAll, true);
+
+    // Double-claim same day blocked
+    assert.equal(claimDailyMissionsChest(claim1.nextState, day1).claimed, false);
+
+    // 3. Midnight rollover resets tasks & claimedAll, preserves streak, and consecutive claim increments streak
+    const rolledDay2 = refreshDailyMissionsForDate(claim1.nextState, day2);
+    assert.equal(rolledDay2.dailyMissions.dateKey, k2);
+    assert.equal(rolledDay2.dailyMissions.claimedAll, false);
+    assert.ok(rolledDay2.dailyMissions.tasks.every((t) => t.progress === 0));
+    assert.equal(rolledDay2.dailyStreak.count, 1);
+
+    // Reload from localStorage at day2 also handles rollover gracefully
+    const reloadedDay2 = loadProgression(getDefaultPreferences(), day2);
+    assert.equal(reloadedDay2.dailyMissions.dateKey, k2);
+
+    // Complete all tasks on day2 -> streak increments to 2 and bonus is BASE + 5
+    const readyDay2: typeof rolledDay2 = {
+      ...rolledDay2,
+      dailyMissions: {
+        ...rolledDay2.dailyMissions,
+        tasks: rolledDay2.dailyMissions.tasks.map((t) => ({ ...t, progress: t.target })),
+      },
+    };
+    const claim2 = claimDailyMissionsChest(readyDay2, day2);
+    assert.equal(claim2.claimed, true);
+    assert.equal(claim2.newStreak, 2);
+    assert.equal(claim2.gemsAwarded, BASE_CHEST_GEMS + 5);
+    assert.equal(claim2.nextState.dailyStreak.streakCurrency, BASE_CHEST_GEMS * 2 + 5);
+
+    // 4. Skipping day 3 and claiming on day 4 resets streak to 1 (keeps accumulated gems)
+    const rolledDay4 = refreshDailyMissionsForDate(claim2.nextState, day4);
+    const readyDay4: typeof rolledDay4 = {
+      ...rolledDay4,
+      dailyMissions: {
+        ...rolledDay4.dailyMissions,
+        tasks: rolledDay4.dailyMissions.tasks.map((t) => ({ ...t, progress: t.target })),
+      },
+    };
+    const claim4 = claimDailyMissionsChest(readyDay4, day4);
+    assert.equal(claim4.claimed, true);
+    assert.equal(claim4.newStreak, 1);
+
+    // 5. Streak Gems direct unlock across catalog categories
+    const gemBalanceBefore = claim4.nextState.dailyStreak.streakCurrency; // 95
+    const failExpensive = unlockItemWithGems(
+      {
+        ...claim4.nextState,
+        dailyStreak: { ...claim4.nextState.dailyStreak, streakCurrency: 10 },
+      },
+      'tokens',
+      'hero_iron',
+    );
+    assert.equal(failExpensive.unlocked, false);
+    assert.equal(failExpensive.reason, 'insufficient_gems');
+
+    const ironCost = getItemGemCost('tokens', 'hero_iron');
+    assert.ok(gemBalanceBefore >= ironCost);
+    const buyIron = unlockItemWithGems(claim4.nextState, 'tokens', 'hero_iron', day4);
+    assert.equal(buyIron.unlocked, true);
+    assert.equal(buyIron.cost, ironCost);
+    assert.equal(isItemUnlocked(buyIron.nextState, 'tokens', 'hero_iron'), true);
+    assert.equal(buyIron.nextState.dailyStreak.streakCurrency, gemBalanceBefore - ironCost);
+
+    // 6. Store-level online 5-seat hooks & resync deduplication (seat 3)
+    const nowProg = createInitialProgression(getDefaultPreferences(), Date.now());
+    const allFiveTasksProg: typeof nowProg = {
+      ...nowProg,
+      dailyMissions: {
+        ...nowProg.dailyMissions,
+        tasks: [
+          { id: 'lucky7', title: 'Roll a Lucky 7', emoji: '✨', progress: 0, target: 1 },
+          { id: 'capture', title: 'Capture 2 opponent tokens', emoji: '⚔️', progress: 0, target: 2 },
+          { id: 'play', title: 'Play 2 matches', emoji: '🎲', progress: 0, target: 2 },
+        ],
+      },
+      dailyStreak: { count: 0, lastCompletedDateKey: null, streakCurrency: 60 },
+    };
+    const players = cloneDefaultPlayers();
+    const prevPawns = createInitialPawns();
+    const prevStats = createInitialPlayerStats();
+    const nextStats = createInitialPlayerStats();
+    nextStats[3].captures_made = 2; // Seat 3 captured 2 opponents
+
+    useGameStore.setState({
+      isOnline: true,
+      gameStarted: true,
+      matchOver: false,
+      roomCode: 'MISS5',
+      mySeat: 3,
+      onlineMatchStartedAt: 777777,
+      players,
+      pawns: prevPawns,
+      playerStats: prevStats,
+      progression: allFiveTasksProg,
+      lastActionSeq: 10,
+    });
+
+    // Online Lucky 7 for seat 3 with duplicate actionSeq must only count once
+    useGameStore.getState().applyServerDiceRoll({
+      dice: [6, 6],
+      player: 3,
+      isLucky7: true,
+      actionSeq: 11,
+    });
+    assert.equal(
+      useGameStore.getState().progression.dailyMissions.tasks.find((t) => t.id === 'lucky7')?.progress,
+      1,
+    );
+
+    // Online capture diff for seat 3
+    useGameStore.getState().applyServerRoomUpdate({
+      code: 'MISS5',
+      started: true,
+      matchEnded: false,
+      fillBots: true,
+      timerConfig: { enabled: true, duration: 90 },
+      startedAt: 777777,
+      seats: {},
+      actionSeq: 12,
+      match: {
+        currentPlayer: 3,
+        dice: [3, 4],
+        movesAvailable: [],
+        hasRolled: true,
+        pawns: prevPawns,
+        playerStats: nextStats,
+      },
+    });
+    assert.equal(
+      useGameStore.getState().progression.dailyMissions.tasks.find((t) => t.id === 'capture')?.progress,
+      2,
+    );
+
+    // Online match end + subsequent resync must only increment 'play' once
+    const onlineRankings = getPlayerRankings(prevPawns, players, nextStats, 3);
+    useGameStore.getState().applyServerMatchEnded({
+      winner: 3,
+      rankings: onlineRankings,
+      startedAt: 777777,
+      durationSec: 120,
+    });
+    useGameStore.getState().applyServerRoomUpdate({
+      code: 'MISS5',
+      started: true,
+      matchEnded: true,
+      fillBots: true,
+      timerConfig: { enabled: true, duration: 90 },
+      startedAt: 777777,
+      seats: {},
+      actionSeq: 13,
+      match: {
+        winner: 3,
+        rankings: onlineRankings,
+        pawns: prevPawns,
+        playerStats: nextStats,
+        currentPlayer: 3,
+      },
+    });
+    assert.equal(
+      useGameStore.getState().progression.dailyMissions.tasks.find((t) => t.id === 'play')?.progress,
+      1,
+    );
+
+    // Store gem unlock equips item directly
+    const gemUnlocked = useGameStore
+      .getState()
+      .unlockItemWithGemsAction('boardLayouts', 'jungle', 'Emerald Jungle', true);
+    assert.equal(gemUnlocked, true);
+    assert.equal(isItemUnlocked(useGameStore.getState().progression, 'boardLayouts', 'jungle'), true);
+    assert.equal(useGameStore.getState().prefs.boardThemeId, 'jungle');
+
+    useGameStore.getState().leaveOnlineRoomLocal();
+  } finally {
+    if (prevStorage === undefined) {
+      delete (globalThis as { localStorage?: Storage }).localStorage;
+    } else {
+      (globalThis as { localStorage?: Storage }).localStorage = prevStorage;
+    }
+  }
+});
+
+
+

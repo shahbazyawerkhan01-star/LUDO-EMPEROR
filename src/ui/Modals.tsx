@@ -17,13 +17,560 @@ import {
   showInterstitialAd,
   showRewardedAd,
 } from '../sdk/adService';
-import { getCategoryUnlockCounts, isItemUnlocked } from '../sdk/progression';
+import {
+  BASE_CHEST_GEMS,
+  BONUS_ADS_PER_UNLOCK,
+  formatCooldownHHMMSS,
+  getCategoryUnlockCounts,
+  getItemGemCost,
+  getLocalDateKey,
+  getTimeUntilLocalMidnightMs,
+  isItemUnlocked,
+  MAX_STREAK_BONUS_GEMS,
+} from '../sdk/progression';
+import {
+  clearMatchHistory,
+  computeMatchHistorySummary,
+  formatHistoryDuration,
+  getSeatAccentColor,
+  useMatchHistory,
+} from '../state/matchHistory';
 import { useGameStore } from '../state/store';
 import { ChatDrawerModal } from './ChatDrawerModal';
 import { MultiplayerLobbyModal } from './MultiplayerLobbyModal';
 import { TutorialModal } from './TutorialModal';
 import { VictoryCelebrationModal } from './VictoryCelebrationModal';
 import { WhisperComposerModal } from './WhisperComposerModal';
+
+type HistoryFilter = 'all' | 'wins' | 'losses' | 'online';
+
+export const MatchHistoryModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+  const records = useMatchHistory();
+  const lang = useGameStore((s) => s.prefs.language);
+  const [filter, setFilter] = useState<HistoryFilter>('all');
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+
+  const summary = computeMatchHistorySummary(records);
+  const filtered = records.filter((r) => {
+    if (filter === 'wins') return r.won;
+    if (filter === 'losses') return !r.won;
+    if (filter === 'online') return r.isOnline;
+    return true;
+  });
+
+  const filterTabs: Array<{ id: HistoryFilter; label: string; count: number }> = [
+    { id: 'all', label: 'All', count: records.length },
+    { id: 'wins', label: 'Wins', count: summary.wins },
+    { id: 'losses', label: 'Losses', count: summary.losses },
+    { id: 'online', label: 'Online', count: records.filter((r) => r.isOnline).length },
+  ];
+
+  const formatTimestamp = (ts: number) => {
+    try {
+      return new Date(ts).toLocaleString(undefined, {
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+    } catch {
+      return '';
+    }
+  };
+
+  return (
+    <div id="modals-backdrop" role="dialog" aria-modal="true" aria-label="Match History">
+      <div className="royal-modal-card modal-scroll w-full max-w-[600px] max-h-[90%] space-y-4 overflow-y-auto">
+        <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-3">
+          <div>
+            <h2 className="royal-modal-title text-2xl">📜 {translate(lang, 'history')}</h2>
+            <p className="text-[11px] text-white/65">{translate(lang, 'historyD')}</p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close Match History"
+            className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/25 bg-white/10 font-bold text-white hover:bg-white/20"
+          >
+            ✕
+          </button>
+        </div>
+
+        {/* Career Summary Grid */}
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          <div className="rounded-xl border border-white/12 bg-white/[0.04] px-3 py-2">
+            <div className="text-[10px] font-semibold tracking-wider text-white/60 uppercase">
+              Total Games
+            </div>
+            <div className="mt-0.5 font-mono text-lg font-bold text-white tabular-nums">
+              {summary.totalGames}
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-[#f1c40f]/30 bg-[#f1c40f]/[0.07] px-3 py-2">
+            <div className="text-[10px] font-semibold tracking-wider text-[#f1c40f]/85 uppercase">
+              Wins / Losses
+            </div>
+            <div className="mt-0.5 font-mono text-base font-bold text-white tabular-nums">
+              <span className="text-emerald-300">{summary.wins}W</span>
+              <span className="mx-1 text-white/40">/</span>
+              <span className="text-rose-300">{summary.losses}L</span>
+              <span className="ml-1.5 text-xs text-[#f1c40f]">({summary.winRatePct}%)</span>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-white/12 bg-white/[0.04] px-3 py-2">
+            <div className="text-[10px] font-semibold tracking-wider text-white/60 uppercase">
+              Captures Made
+            </div>
+            <div className="mt-0.5 font-mono text-lg font-bold text-emerald-300 tabular-nums">
+              ⚔️ {summary.totalCapturesMade}
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-white/12 bg-white/[0.04] px-3 py-2">
+            <div className="text-[10px] font-semibold tracking-wider text-white/60 uppercase">
+              Times Captured
+            </div>
+            <div className="mt-0.5 font-mono text-lg font-bold text-rose-300 tabular-nums">
+              💥 {summary.totalTimesCaptured}
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-white/12 bg-white/[0.04] px-3 py-2">
+            <div className="text-[10px] font-semibold tracking-wider text-white/60 uppercase">
+              Fastest Match
+            </div>
+            <div className="mt-0.5 font-mono text-lg font-bold text-sky-300 tabular-nums">
+              {formatHistoryDuration(summary.minDurationSec)}
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-white/12 bg-white/[0.04] px-3 py-2">
+            <div className="text-[10px] font-semibold tracking-wider text-white/60 uppercase">
+              Longest Match
+            </div>
+            <div className="mt-0.5 font-mono text-lg font-bold text-amber-300 tabular-nums">
+              {formatHistoryDuration(summary.maxDurationSec)}
+            </div>
+          </div>
+        </div>
+
+        {/* Filter Tabs & Inline 2-Click Clear Confirmation */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap gap-1.5">
+            {filterTabs.map((tab) => {
+              const active = filter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setFilter(tab.id)}
+                  className="cursor-pointer rounded-lg border px-2.5 py-1.5 font-display text-xs font-bold transition-colors"
+                  style={{
+                    borderColor: active ? '#f1c40f' : 'rgba(255,255,255,0.16)',
+                    background: active ? 'rgba(241,196,15,0.2)' : 'rgba(255,255,255,0.05)',
+                    color: active ? '#f1c40f' : '#ffffff',
+                  }}
+                >
+                  {tab.label}{' '}
+                  <span className="font-mono text-[11px] opacity-80 tabular-nums">({tab.count})</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {records.length > 0 && (
+            <div className="flex items-center gap-1.5">
+              {!confirmClear ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmClear(true)}
+                  className="cursor-pointer rounded-lg border border-rose-400/45 bg-rose-500/15 px-2.5 py-1.5 font-display text-xs font-bold text-rose-200 hover:bg-rose-500/25"
+                >
+                  🗑️ Clear History
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearMatchHistory();
+                      setConfirmClear(false);
+                      setExpandedId(null);
+                    }}
+                    className="cursor-pointer rounded-lg border border-rose-400 bg-rose-600 px-2.5 py-1.5 font-display text-xs font-bold text-white hover:bg-rose-500"
+                  >
+                    Confirm Clear?
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClear(false)}
+                    className="cursor-pointer rounded-lg border border-white/25 bg-white/10 px-2.5 py-1.5 font-display text-xs font-bold text-white/85 hover:bg-white/20"
+                  >
+                    Cancel
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Chronological Match List / Empty State */}
+        {filtered.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-white/15 bg-white/[0.03] px-4 py-8 text-center">
+            <div className="text-3xl leading-none" aria-hidden="true">
+              🎲
+            </div>
+            <div className="mt-2 font-display text-sm font-bold text-white">
+              {records.length === 0 ? 'No Completed Matches Yet' : 'No Matches Under This Filter'}
+            </div>
+            <p className="mt-1 text-xs text-white/60">
+              {records.length === 0
+                ? 'Finish a local 5-Way or Online match to track wins, captures, duration, and 5-seat standings.'
+                : 'Switch filter tabs above to view your other recorded matches.'}
+            </p>
+          </div>
+        ) : (
+          <div className="modal-scroll max-h-[340px] space-y-2.5 overflow-y-auto pr-1">
+            {filtered.map((rec) => {
+              const isExpanded = expandedId === rec.id;
+              const sortedPlayers = [...rec.players].sort(
+                (a, b) => a.rank - b.rank || b.pct - a.pct || a.idx - b.idx,
+              );
+              const showPurse = sortedPlayers.some((p) => typeof p.purse === 'number');
+
+              return (
+                <div
+                  key={rec.id}
+                  className="rounded-xl border border-white/12 bg-black/35 p-3 transition-colors"
+                  style={{
+                    borderLeftWidth: '4px',
+                    borderLeftColor: rec.won ? '#2ecc71' : '#e74c3c',
+                  }}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className="rounded-md px-2 py-0.5 font-display text-[11px] font-bold uppercase"
+                        style={{
+                          background: rec.won
+                            ? 'rgba(46, 204, 113, 0.2)'
+                            : 'rgba(231, 76, 60, 0.2)',
+                          color: rec.won ? '#6ee7b7' : '#fda4af',
+                          border: `1px solid ${rec.won ? 'rgba(46, 204, 113, 0.45)' : 'rgba(231, 76, 60, 0.45)'}`,
+                        }}
+                      >
+                        {rec.won ? 'WIN' : 'LOSS'}
+                      </span>
+                      <span className="rounded-md border border-white/15 bg-white/10 px-2 py-0.5 text-[11px] font-semibold text-white/85">
+                        {rec.mode}
+                      </span>
+                      <span className="text-[11px] text-white/55">
+                        {formatTimestamp(rec.playedAt)}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-xs font-bold text-sky-200 tabular-nums">
+                        ⏱ {formatHistoryDuration(rec.durationSec)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setExpandedId(isExpanded ? null : rec.id)}
+                        className="cursor-pointer rounded-lg border border-white/20 bg-white/10 px-2.5 py-1 font-display text-[11px] font-bold text-white hover:bg-white/20"
+                      >
+                        {isExpanded ? 'Hide ▲' : 'Details ▼'}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-1.5 font-semibold text-white">
+                      <span className="text-white/55">Winner:</span>
+                      <span aria-hidden="true">{rec.winnerAvatar}</span>
+                      <span className="font-display font-bold text-[#f1c40f]">
+                        {rec.winnerName}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-3 font-mono text-xs tabular-nums">
+                      <span className="text-emerald-300" title="Your captures made">
+                        ⚔️ {rec.personalCaptures}
+                      </span>
+                      <span className="text-rose-300" title="Times you were captured">
+                        💥 {rec.personalTimesCaptured}
+                      </span>
+                    </div>
+                  </div>
+
+                  {isExpanded && (
+                    <div className="mt-3 overflow-hidden rounded-lg border border-white/10 bg-white/[0.03]">
+                      <div
+                        className={`grid items-center gap-2 border-b border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-[10px] font-semibold text-white/60 ${
+                          showPurse
+                            ? 'grid-cols-[36px_1fr_44px_46px_54px_44px]'
+                            : 'grid-cols-[36px_1fr_46px_50px_58px]'
+                        }`}
+                      >
+                        <div>Rank</div>
+                        <div>Seat (0–4)</div>
+                        <div className="text-right">%</div>
+                        <div className="text-right">Cap</div>
+                        <div className="text-right">GotHit</div>
+                        {showPurse && <div className="text-right">Purse</div>}
+                      </div>
+
+                      <div className="divide-y divide-white/8">
+                        {sortedPlayers.map((p) => {
+                          const isMe = p.idx === rec.personalSeat;
+                          const seatCol = getSeatAccentColor(p.idx, rec.mode);
+                          return (
+                            <div
+                              key={p.idx}
+                              className={`grid items-center gap-2 px-2.5 py-1.5 text-[11px] ${
+                                showPurse
+                                  ? 'grid-cols-[36px_1fr_44px_46px_54px_44px]'
+                                  : 'grid-cols-[36px_1fr_46px_50px_58px]'
+                              } ${!p.isActive ? 'opacity-45' : ''}`}
+                              style={{
+                                background: isMe ? 'rgba(0, 212, 255, 0.08)' : 'transparent',
+                              }}
+                            >
+                              <div className="font-mono font-bold text-white/85 tabular-nums">
+                                #{p.rank}
+                              </div>
+                              <div className="flex min-w-0 items-center gap-1.5">
+                                <span
+                                  className="h-2 w-2 shrink-0 rounded-full"
+                                  style={{ backgroundColor: seatCol }}
+                                />
+                                <span className="shrink-0" aria-hidden="true">
+                                  {p.avatar}
+                                </span>
+                                <span className="truncate font-semibold text-white">{p.name}</span>
+                                {isMe && (
+                                  <span className="shrink-0 text-[9px] font-bold text-sky-300">
+                                    · You
+                                  </span>
+                                )}
+                                {p.ai && (
+                                  <span className="shrink-0 text-[9px] text-white/50">· Bot</span>
+                                )}
+                              </div>
+                              <div className="text-right font-mono text-white/85 tabular-nums">
+                                {p.pct}%
+                              </div>
+                              <div className="text-right font-mono font-bold text-emerald-300 tabular-nums">
+                                {p.captures}
+                              </div>
+                              <div className="text-right font-mono font-bold text-rose-300 tabular-nums">
+                                {p.timesCaptured}
+                              </div>
+                              {showPurse && (
+                                <div className="text-right font-mono font-bold text-emerald-400 tabular-nums">
+                                  {typeof p.purse === 'number' ? `$${p.purse}` : '—'}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        <button
+          type="button"
+          onClick={onClose}
+          className="w-full cursor-pointer rounded-xl bg-[#27ae60] py-2.5 font-display text-sm font-bold text-white hover:bg-[#2ecc71]"
+        >
+          DONE
+        </button>
+      </div>
+    </div>
+  );
+};
+
+export const DailyMissionsModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
+  const progression = useGameStore((s) => s.progression);
+  const claimDailyMissionsChestAction = useGameStore((s) => s.claimDailyMissionsChestAction);
+  const refreshDailyMissionsAction = useGameStore((s) => s.refreshDailyMissionsAction);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    refreshDailyMissionsAction();
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [refreshDailyMissionsAction]);
+
+  const todayKey = getLocalDateKey(nowMs);
+  useEffect(() => {
+    if (progression.dailyMissions?.dateKey !== todayKey) {
+      refreshDailyMissionsAction();
+    }
+  }, [todayKey, progression.dailyMissions?.dateKey, refreshDailyMissionsAction]);
+
+  const missions = progression.dailyMissions;
+  const tasks = missions?.tasks ?? [];
+  const completedCount = tasks.filter((t) => t.progress >= t.target).length;
+  const allComplete = tasks.length > 0 && completedCount === tasks.length;
+  const claimedAll = Boolean(missions?.claimedAll);
+  const streakCount = progression.dailyStreak?.count ?? 0;
+  const streakGems = progression.dailyStreak?.streakCurrency ?? 0;
+  const nextRewardGems = BASE_CHEST_GEMS + Math.min(MAX_STREAK_BONUS_GEMS, streakCount * 5);
+  const midnightCountdown = formatCooldownHHMMSS(getTimeUntilLocalMidnightMs(nowMs));
+
+  return (
+    <div id="modals-backdrop" role="dialog" aria-modal="true" aria-label="Daily Missions">
+      <div className="royal-modal-card modal-scroll w-full max-w-[470px] max-h-[90%] space-y-4 overflow-y-auto">
+        <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-3">
+          <div>
+            <h2 className="royal-modal-title text-2xl">🎯 DAILY MISSIONS</h2>
+            <p className="text-[11px] text-white/70">
+              Complete all 3 tasks across 5-way local or online matches
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close Daily Missions"
+            className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/25 bg-white/10 font-bold text-white hover:bg-white/20"
+          >
+            ✕
+          </button>
+        </div>
+
+        {/* Streak, Streak Gems & Midnight Reset Countdown */}
+        <div className="grid grid-cols-3 gap-2">
+          <div className="rounded-xl border border-orange-400/35 bg-orange-500/10 px-2.5 py-2 text-center">
+            <div className="text-[10px] font-bold tracking-wide text-orange-200/80 uppercase">
+              Daily Streak
+            </div>
+            <div className="mt-0.5 font-display text-base font-bold text-orange-300 tabular-nums">
+              🔥 {streakCount}-Day Streak
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-cyan-400/35 bg-cyan-500/10 px-2.5 py-2 text-center">
+            <div className="text-[10px] font-bold tracking-wide text-cyan-200/80 uppercase">
+              Streak Gems
+            </div>
+            <div className="mt-0.5 font-display text-base font-bold text-cyan-200 tabular-nums">
+              💎 {streakGems}
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-white/15 bg-white/5 px-2.5 py-2 text-center">
+            <div className="text-[10px] font-bold tracking-wide text-white/65 uppercase">
+              Resets In
+            </div>
+            <div className="mt-0.5 font-mono text-sm font-bold text-amber-200 tabular-nums">
+              ⏳ {midnightCountdown}
+            </div>
+          </div>
+        </div>
+
+        {/* 3 Daily Tasks */}
+        <div className="space-y-2.5">
+          {tasks.map((task) => {
+            const done = task.progress >= task.target;
+            const pct = Math.min(100, Math.round((task.progress / Math.max(1, task.target)) * 100));
+            return (
+              <div
+                key={task.id}
+                className={`rounded-xl border p-3 transition ${
+                  done
+                    ? 'border-emerald-400/45 bg-emerald-500/10'
+                    : 'border-white/15 bg-black/45'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-display text-sm font-bold text-white">
+                    {task.emoji} {task.title}
+                  </span>
+                  <span
+                    className={`shrink-0 rounded-md px-2 py-0.5 font-mono text-xs font-bold tabular-nums ${
+                      done
+                        ? 'bg-emerald-500/25 text-emerald-200'
+                        : 'bg-white/10 text-amber-200'
+                    }`}
+                  >
+                    {done ? '✅ Done' : `${task.progress}/${task.target}`}
+                  </span>
+                </div>
+                <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white/10">
+                  <div
+                    className="h-full rounded-full transition-all duration-300"
+                    style={{
+                      width: `${pct}%`,
+                      background: done
+                        ? 'linear-gradient(90deg, #10b981, #34d399)'
+                        : 'linear-gradient(90deg, #f59e0b, #f1c40f)',
+                    }}
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Daily Chest Reward Info + Claim Button */}
+        <div className="rounded-xl border border-amber-400/35 bg-amber-500/10 px-3 py-2 text-center text-xs text-amber-100/90">
+          Chest Reward: <strong className="text-cyan-200">+{nextRewardGems} 💎 Streak Gems</strong> +{' '}
+          <strong className="text-sky-200">
+            +1 Bonus Progress ({progression.bonusAdProgress}/{BONUS_ADS_PER_UNLOCK})
+          </strong>
+        </div>
+
+        <button
+          type="button"
+          id="claim-missions-chest-btn"
+          disabled={!allComplete || claimedAll}
+          onClick={() => claimDailyMissionsChestAction()}
+          className="min-h-[46px] w-full cursor-pointer rounded-xl font-display text-base font-bold tracking-wide transition disabled:cursor-not-allowed"
+          style={{
+            background:
+              allComplete && !claimedAll
+                ? 'linear-gradient(135deg, #f1c40f, #f39c12)'
+                : claimedAll
+                  ? 'rgba(16, 185, 129, 0.2)'
+                  : 'rgba(255, 255, 255, 0.1)',
+            color:
+              allComplete && !claimedAll
+                ? '#0f172a'
+                : claimedAll
+                  ? '#a7f3d0'
+                  : 'rgba(255, 255, 255, 0.55)',
+            border:
+              allComplete && !claimedAll
+                ? '1px solid rgba(254, 240, 138, 0.7)'
+                : '1px solid rgba(255, 255, 255, 0.15)',
+          }}
+        >
+          {claimedAll
+            ? '✅ Daily Chest Claimed Today!'
+            : allComplete
+              ? '🎁 Claim Daily Chest'
+              : `🎁 Claim Daily Chest (${completedCount}/3)`}
+        </button>
+
+        <button
+          type="button"
+          onClick={onClose}
+          className="w-full cursor-pointer rounded-xl border border-white/20 bg-white/10 py-2 font-display text-xs font-bold text-white hover:bg-white/20"
+        >
+          Close
+        </button>
+      </div>
+    </div>
+  );
+};
 
 const QUICK_CHAT_PRESETS = [
   'Good move! 👏',
@@ -69,6 +616,7 @@ export const Modals: React.FC = () => {
     resumeLocalMatch,
     resolveSaveToken,
     unlockSettingItemAction,
+    unlockItemWithGemsAction,
     openWhisperModal,
     updatePrefs,
     updatePlayer,
@@ -91,6 +639,7 @@ export const Modals: React.FC = () => {
   const [profileMsg, setProfileMsg] = useState('');
   const [wishSeat, setWishSeat] = useState(0);
   const [wishDraft, setWishDraft] = useState<[number, number]>([6, 5]);
+  const [tokenGroupFilter, setTokenGroupFilter] = useState<'all' | 'marvel' | 'humans' | 'animals'>('all');
   const [recordingVoice, setRecordingVoice] = useState(() => voiceNoteRecorder.isRecording());
   const customMusicInputRef = React.useRef<HTMLInputElement | null>(null);
 
@@ -158,6 +707,13 @@ export const Modals: React.FC = () => {
     setActiveModal(null);
   };
 
+  if (activeModal === 'history') {
+    return <MatchHistoryModal onClose={close} />;
+  }
+  if (activeModal === 'missions') {
+    return <DailyMissionsModal onClose={close} />;
+  }
+
   const handleProfileVoiceRecord = () => {
     void voiceNoteRecorder.toggle();
   };
@@ -214,13 +770,23 @@ export const Modals: React.FC = () => {
         <div className="royal-modal-card modal-scroll w-full max-w-[460px] max-h-[90vh] space-y-4 overflow-y-auto">
           <div className="flex items-center justify-between border-b border-white/10 pb-3">
             <h2 className="royal-modal-title text-2xl">⚙️ {translate(prefs.language, 'settings')}</h2>
-            <button
-              type="button"
-              onClick={close}
-              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-white/25 bg-white/10 font-bold text-white hover:bg-white/20"
-            >
-              ✕
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setActiveModal('missions')}
+                className="cursor-pointer rounded-full border border-cyan-400/45 bg-cyan-500/15 px-2.5 py-1 font-display text-xs font-bold tabular-nums text-cyan-200 hover:bg-cyan-500/25"
+                title="View Daily Missions & Streak Gems"
+              >
+                💎 {progression.dailyStreak?.streakCurrency ?? 0}
+              </button>
+              <button
+                type="button"
+                onClick={close}
+                className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-white/25 bg-white/10 font-bold text-white hover:bg-white/20"
+              >
+                ✕
+              </button>
+            </div>
           </div>
 
           <div className="space-y-3 text-sm">
@@ -268,13 +834,32 @@ export const Modals: React.FC = () => {
                               {equipped ? 'Equipped' : 'Use'}
                             </button>
                           ) : (
-                            <button
-                              type="button"
-                              onClick={() => unlockSettingItemAction('boardLayouts', id, theme.name, true)}
-                              className="shrink-0 cursor-pointer rounded-md border border-amber-400/50 bg-amber-500/20 px-2.5 py-1 font-display text-[11px] font-bold text-amber-200 hover:bg-amber-500/35"
-                            >
-                              Unlock (Ad)
-                            </button>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => unlockSettingItemAction('boardLayouts', id, theme.name, true)}
+                                className="cursor-pointer rounded-md border border-amber-400/50 bg-amber-500/20 px-2 py-1 font-display text-[11px] font-bold text-amber-200 hover:bg-amber-500/35"
+                              >
+                                Unlock (Ad)
+                              </button>
+                              {(() => {
+                                const cost = getItemGemCost('boardLayouts', id);
+                                const canAfford = (progression.dailyStreak?.streakCurrency ?? 0) >= cost;
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={() => unlockItemWithGemsAction('boardLayouts', id, theme.name, true)}
+                                    className={`cursor-pointer rounded-md border px-2 py-1 font-display text-[11px] font-bold tabular-nums transition ${
+                                      canAfford
+                                        ? 'border-cyan-400/60 bg-cyan-500/25 text-cyan-100 hover:bg-cyan-500/40'
+                                        : 'border-cyan-400/25 bg-cyan-500/10 text-cyan-200/60'
+                                    }`}
+                                  >
+                                    💎 {cost}
+                                  </button>
+                                );
+                              })()}
+                            </div>
                           )}
                         </div>
                       );
@@ -328,13 +913,32 @@ export const Modals: React.FC = () => {
                               {equipped ? 'Equipped' : 'Use'}
                             </button>
                           ) : (
-                            <button
-                              type="button"
-                              onClick={() => unlockSettingItemAction('diceLayouts', id, ds.name, true)}
-                              className="shrink-0 cursor-pointer rounded-md border border-amber-400/50 bg-amber-500/20 px-2.5 py-1 font-display text-[11px] font-bold text-amber-200 hover:bg-amber-500/35"
-                            >
-                              Unlock (Ad)
-                            </button>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => unlockSettingItemAction('diceLayouts', id, ds.name, true)}
+                                className="cursor-pointer rounded-md border border-amber-400/50 bg-amber-500/20 px-2 py-1 font-display text-[11px] font-bold text-amber-200 hover:bg-amber-500/35"
+                              >
+                                Unlock (Ad)
+                              </button>
+                              {(() => {
+                                const cost = getItemGemCost('diceLayouts', id);
+                                const canAfford = (progression.dailyStreak?.streakCurrency ?? 0) >= cost;
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={() => unlockItemWithGemsAction('diceLayouts', id, ds.name, true)}
+                                    className={`cursor-pointer rounded-md border px-2 py-1 font-display text-[11px] font-bold tabular-nums transition ${
+                                      canAfford
+                                        ? 'border-cyan-400/60 bg-cyan-500/25 text-cyan-100 hover:bg-cyan-500/40'
+                                        : 'border-cyan-400/25 bg-cyan-500/10 text-cyan-200/60'
+                                    }`}
+                                  >
+                                    💎 {cost}
+                                  </button>
+                                );
+                              })()}
+                            </div>
                           )}
                         </div>
                       );
@@ -361,14 +965,41 @@ export const Modals: React.FC = () => {
                 <div className="rounded-xl border border-white/12 bg-white/4 p-2.5 space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="font-display text-xs font-bold text-[#f1c40f] uppercase">
-                      Tokens (3D Character, Animals &amp; SFX)
+                      Tokens (Marvel, 3D Heroes, Animals &amp; SFX)
                     </span>
                     <span className="text-[11px] font-bold tabular-nums text-white/75">
                       ({counts.unlocked}/{counts.total})
                     </span>
                   </div>
+                  <div className="flex flex-wrap gap-1">
+                    {([
+                      { id: 'all', label: 'All' },
+                      { id: 'marvel', label: '🦸 Marvel' },
+                      { id: 'humans', label: '🧍 Heroes' },
+                      { id: 'animals', label: '🐾 Animals' },
+                    ] as const).map((tab) => {
+                      const active = tokenGroupFilter === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setTokenGroupFilter(tab.id)}
+                          className="cursor-pointer rounded-md border px-2 py-0.5 font-display text-[10px] font-bold transition-colors"
+                          style={{
+                            borderColor: active ? '#f1c40f' : 'rgba(255,255,255,0.16)',
+                            background: active ? 'rgba(241,196,15,0.22)' : 'rgba(255,255,255,0.05)',
+                            color: active ? '#f1c40f' : 'rgba(255,255,255,0.82)',
+                          }}
+                        >
+                          {tab.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                   <div className="max-h-[175px] space-y-1.5 overflow-y-auto pr-1">
-                    {TOKEN_STYLE_OPTIONS.map((opt) => {
+                    {TOKEN_STYLE_OPTIONS.filter(
+                      (opt) => tokenGroupFilter === 'all' || opt.group === tokenGroupFilter || opt.value === 'default',
+                    ).map((opt) => {
                       const unlocked = isItemUnlocked(progression, 'tokens', opt.value);
                       const equipped = (prefs.tokenStyle ?? 'default') === opt.value;
                       return (
@@ -398,13 +1029,32 @@ export const Modals: React.FC = () => {
                               {equipped ? 'Equipped' : 'Use'}
                             </button>
                           ) : (
-                            <button
-                              type="button"
-                              onClick={() => unlockSettingItemAction('tokens', opt.value, opt.label, true)}
-                              className="shrink-0 cursor-pointer rounded-md border border-amber-400/50 bg-amber-500/20 px-2.5 py-1 font-display text-[11px] font-bold text-amber-200 hover:bg-amber-500/35"
-                            >
-                              Unlock (Ad)
-                            </button>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => unlockSettingItemAction('tokens', opt.value, opt.label, true)}
+                                className="cursor-pointer rounded-md border border-amber-400/50 bg-amber-500/20 px-2 py-1 font-display text-[11px] font-bold text-amber-200 hover:bg-amber-500/35"
+                              >
+                                Unlock (Ad)
+                              </button>
+                              {(() => {
+                                const cost = getItemGemCost('tokens', opt.value);
+                                const canAfford = (progression.dailyStreak?.streakCurrency ?? 0) >= cost;
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={() => unlockItemWithGemsAction('tokens', opt.value, opt.label, true)}
+                                    className={`cursor-pointer rounded-md border px-2 py-1 font-display text-[11px] font-bold tabular-nums transition ${
+                                      canAfford
+                                        ? 'border-cyan-400/60 bg-cyan-500/25 text-cyan-100 hover:bg-cyan-500/40'
+                                        : 'border-cyan-400/25 bg-cyan-500/10 text-cyan-200/60'
+                                    }`}
+                                  >
+                                    💎 {cost}
+                                  </button>
+                                );
+                              })()}
+                            </div>
                           )}
                         </div>
                       );
@@ -519,13 +1169,32 @@ export const Modals: React.FC = () => {
                               {equipped ? 'Equipped' : 'Use'}
                             </button>
                           ) : (
-                            <button
-                              type="button"
-                              onClick={() => unlockSettingItemAction('backgrounds', b.id, b.label, true)}
-                              className="shrink-0 cursor-pointer rounded-md border border-amber-400/50 bg-amber-500/20 px-2.5 py-1 font-display text-[11px] font-bold text-amber-200 hover:bg-amber-500/35"
-                            >
-                              Unlock (Ad)
-                            </button>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => unlockSettingItemAction('backgrounds', b.id, b.label, true)}
+                                className="cursor-pointer rounded-md border border-amber-400/50 bg-amber-500/20 px-2 py-1 font-display text-[11px] font-bold text-amber-200 hover:bg-amber-500/35"
+                              >
+                                Unlock (Ad)
+                              </button>
+                              {(() => {
+                                const cost = getItemGemCost('backgrounds', b.id);
+                                const canAfford = (progression.dailyStreak?.streakCurrency ?? 0) >= cost;
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={() => unlockItemWithGemsAction('backgrounds', b.id, b.label, true)}
+                                    className={`cursor-pointer rounded-md border px-2 py-1 font-display text-[11px] font-bold tabular-nums transition ${
+                                      canAfford
+                                        ? 'border-cyan-400/60 bg-cyan-500/25 text-cyan-100 hover:bg-cyan-500/40'
+                                        : 'border-cyan-400/25 bg-cyan-500/10 text-cyan-200/60'
+                                    }`}
+                                  >
+                                    💎 {cost}
+                                  </button>
+                                );
+                              })()}
+                            </div>
                           )}
                         </div>
                       );
@@ -779,13 +1448,22 @@ export const Modals: React.FC = () => {
           </div>
 
           <div className="space-y-2.5 pt-1">
-            <button
-              type="button"
-              onClick={() => setActiveModal('howto')}
-              className="w-full cursor-pointer rounded-xl bg-[#f1c40f] py-3 font-display text-sm font-bold text-black"
-            >
-              📖 HOW TO PLAY
-            </button>
+            <div className="flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => setActiveModal('howto')}
+                className="flex-1 cursor-pointer rounded-xl bg-[#f1c40f] py-3 font-display text-sm font-bold text-black"
+              >
+                📖 HOW TO PLAY
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveModal('history')}
+                className="flex-1 cursor-pointer rounded-xl border border-purple-400/55 bg-purple-500/20 py-3 font-display text-sm font-bold text-purple-100 hover:bg-purple-500/30"
+              >
+                📜 {translate(prefs.language, 'history')}
+              </button>
+            </div>
             <div className="flex gap-2.5">
               <button
                 type="button"

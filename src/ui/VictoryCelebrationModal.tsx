@@ -1,5 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
+import {
+  isMarvelHeroCharacter,
+  MARVEL_HERO_TOKENS,
+  resolveCharacterGender,
+  resolveCharacterId,
+  type CharacterArchetypeId,
+  type CharacterGender,
+} from '../game/characterTokens';
 import { getPlayerColor, stripSeatTag } from '../game/rules';
+import { drawFullScreenTokenCelebration, getTokenDisplayBadge } from '../game/tokenCanvasPreview';
 import { multiplayerClient } from '../network/multiplayerClient';
 import { preloadInterstitialAd, showInterstitialAd } from '../sdk/adService';
 import { useGameStore } from '../state/store';
@@ -7,6 +16,7 @@ import { formatOrdinalPosition, PostGameSummary } from './PostGameSummary';
 
 interface FireworksCanvasProps {
   accentHex: string;
+  heroAccentHex?: string;
   onSpawnCount?: (count: number) => void;
 }
 
@@ -58,7 +68,7 @@ const CELEBRATION_PALETTE = [
   '#ffffff', // Diamond White
 ];
 
-const FireworksCanvas: React.FC<FireworksCanvasProps> = ({ accentHex }) => {
+const FireworksCanvas: React.FC<FireworksCanvasProps> = ({ accentHex, heroAccentHex }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const spawnBurstAtRef = useRef<((x: number, y: number) => void) | null>(null);
 
@@ -89,13 +99,18 @@ const FireworksCanvas: React.FC<FireworksCanvasProps> = ({ accentHex }) => {
       ro.observe(canvas.parentElement);
     }
 
-    const palette = [accentHex || '#f1c40f', '#f1c40f', ...CELEBRATION_PALETTE];
+    const palette = [
+      heroAccentHex || accentHex || '#f1c40f',
+      accentHex || '#f1c40f',
+      '#f1c40f',
+      ...CELEBRATION_PALETTE,
+    ];
     const rockets: Rocket[] = [];
     const sparks: Spark[] = [];
     const shockwaves: Shockwave[] = [];
 
     const pickColor = (preferAccent = false): string => {
-      if (preferAccent && Math.random() < 0.45) return accentHex || '#f1c40f';
+      if (preferAccent && Math.random() < 0.52) return heroAccentHex || accentHex || '#f1c40f';
       return palette[Math.floor(Math.random() * palette.length)];
     };
 
@@ -418,11 +433,77 @@ const FireworksCanvas: React.FC<FireworksCanvasProps> = ({ accentHex }) => {
   );
 };
 
+const VictoryTokenStage: React.FC<{
+  charId: CharacterArchetypeId | null;
+  gender: CharacterGender;
+  colorHex: number;
+}> = ({ charId, gender, colorHex }) => {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    let rafId = 0;
+    const syncSize = () => {
+      const parent = canvas.parentElement;
+      const w = parent?.clientWidth || canvas.clientWidth || 720;
+      const h = parent?.clientHeight || canvas.clientHeight || 720;
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    syncSize();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncSize) : null;
+    if (ro && canvas.parentElement) ro.observe(canvas.parentElement);
+
+    const tick = () => {
+      const w = canvas.parentElement?.clientWidth || canvas.clientWidth || 720;
+      const h = canvas.parentElement?.clientHeight || canvas.clientHeight || 720;
+      drawFullScreenTokenCelebration(ctx, w, h, {
+        charId,
+        gender,
+        colorHex,
+        nowMs: Date.now(),
+        celebrateKind: 'center_home',
+        intensity: 1,
+      });
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      ro?.disconnect();
+    };
+  }, [charId, gender, colorHex]);
+
+  return (
+    <canvas
+      id="victory-token-stage-canvas"
+      ref={canvasRef}
+      style={{
+        position: 'absolute',
+        inset: 0,
+        width: '100%',
+        height: '100%',
+        pointerEvents: 'none',
+        zIndex: 2,
+      }}
+    />
+  );
+};
+
 export const VictoryCelebrationModal: React.FC = () => {
   const {
     winner,
     rankings,
     players,
+    prefs,
+    aiTokenOverrides,
     winStats,
     isTournament,
     isOnline,
@@ -436,11 +517,26 @@ export const VictoryCelebrationModal: React.FC = () => {
 
   const [fireworksOnly, setFireworksOnly] = useState(false);
 
+  const winnerSeat = winner !== null ? winner : rankings[0]?.seat ?? 0;
   const winnerColor = winner !== null ? getPlayerColor(winner, isTournament) : '#f1c40f';
+  const winnerColorHex = Number.parseInt(winnerColor.replace('#', ''), 16) || 0xf1c40f;
   const winnerName =
     winner !== null
       ? stripSeatTag(players[winner]?.name || rankings[0]?.name || 'Player')
       : stripSeatTag(rankings[0]?.name || 'Player');
+  const winnerCharId = resolveCharacterId(prefs.tokenStyle, winnerSeat, aiTokenOverrides);
+  const winnerCharGender = resolveCharacterGender(
+    prefs.tokenGenderMode,
+    players[winnerSeat]?.gender,
+  );
+  const winnerHeroMeta =
+    winnerCharId && isMarvelHeroCharacter(winnerCharId)
+      ? MARVEL_HERO_TOKENS.find((m) => m.id === winnerCharId) || null
+      : null;
+  const heroAccentHex = winnerHeroMeta
+    ? `#${winnerHeroMeta.accentHex.toString(16).padStart(6, '0')}`
+    : undefined;
+  const winnerTokenBadge = getTokenDisplayBadge(winnerCharId);
 
   const soloHumanSeat = !isOnline
     ? (() => {
@@ -504,10 +600,17 @@ export const VictoryCelebrationModal: React.FC = () => {
         transition: 'background 0.3s ease',
       }}
     >
-      <FireworksCanvas accentHex={winnerColor} />
+      <FireworksCanvas accentHex={winnerColor} heroAccentHex={heroAccentHex} />
+      {!showSummaryCard && (
+        <VictoryTokenStage
+          charId={winnerCharId}
+          gender={winnerCharGender}
+          colorHex={winnerColorHex}
+        />
+      )}
 
       <div
-        className="pointer-events-none absolute top-3 right-3 z-[2] rounded-lg border border-[#f1c40f]/40 bg-black/55 px-3 py-1 font-display text-[11px] font-bold text-[#f1c40f]"
+        className="pointer-events-none absolute top-3 right-3 z-[3] rounded-lg border border-[#f1c40f]/40 bg-black/55 px-3 py-1 font-display text-[11px] font-bold text-[#f1c40f]"
       >
         🎆 Tap sky for extra fireworks
       </div>
@@ -518,14 +621,14 @@ export const VictoryCelebrationModal: React.FC = () => {
         >
           <div className="flex items-center gap-2.5">
             <span className="text-2xl" aria-hidden="true">
-              🏆
+              {winnerTokenBadge.emoji}
             </span>
             <div>
               <div className="font-display text-sm font-bold text-[#f1c40f]">
-                {winner !== null ? `${winnerName} Wins!` : 'Match Finished!'}
+                {winner !== null ? `${winnerTokenBadge.title} • ${winnerName} Wins!` : 'Match Finished!'}
               </div>
               <div className="text-[11px] font-medium text-white/75">
-                Celebrating victory — preparing post-game leaderboard...
+                Full-screen hero victory celebration — preparing leaderboard...
               </div>
             </div>
           </div>
@@ -544,11 +647,11 @@ export const VictoryCelebrationModal: React.FC = () => {
         >
           <div className="flex items-center gap-2.5">
             <span className="text-2xl" aria-hidden="true">
-              🏆
+              {winnerTokenBadge.emoji}
             </span>
             <div>
               <div className="font-display text-sm font-bold text-[#f1c40f]">
-                {winnerName} — #1 Champion
+                {winnerTokenBadge.title} · {winnerName} — #1 Champion
               </div>
               {myRanking && (
                 <div className="text-[11px] font-semibold text-white/80 tabular-nums">

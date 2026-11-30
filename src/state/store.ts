@@ -15,6 +15,7 @@ import {
   evaluateRivalryState,
   executePawnMove,
   getPawnPath,
+  getPlayerColor,
   getPlayerRankings,
   isMovePartOfCaptureSequence,
   pickBestAIMove,
@@ -45,24 +46,34 @@ import {
   type RivalryCalloutKind,
 } from '../game/banter';
 import {
+  getCharacterMeta,
   pickRandomAiSeatTokenOverrides,
   resolveCharacterGender,
   resolveCharacterId,
   type CharacterArchetypeId,
+  type CharacterCelebrationKind,
+  type CharacterGender,
 } from '../game/characterTokens';
 import { sfx } from '../game/sfx';
 import { preloadInterstitialAd, preloadRewardedAd, showRewardedAd } from '../sdk/adService';
 import {
+  claimDailyMissionsChest,
   claimDailyReward,
   isItemUnlocked,
   loadProgression,
   recordBonusAdProgress,
+  recordMatchEndMissions,
+  recordMissionProgress,
+  refreshDailyMissionsForDate,
+  unlockItemWithGems,
   unlockSpecificItem,
+  type DailyMissionKind,
   type ProgressionState,
   type UnlockCategory,
 } from '../sdk/progression';
 import { getDefaultWinStats, runSdk, type SavedPreferences, type WinStats } from '../sdk/runSdk';
 import { translate } from '../i18n';
+import { recordCompletedMatch } from './matchHistory';
 
 function revokeAudioUrl(url?: string): void {
   if (!url || !url.startsWith('blob:') || typeof URL === 'undefined') return;
@@ -90,7 +101,11 @@ export type ActiveModal =
   | 'paused'
   | 'saveToken'
   | 'victory'
-  | 'tournamentRules';
+  | 'tournamentRules'
+  | 'history'
+  | 'missions';
+
+export type ModalId = ActiveModal;
 
 export interface PendingSaveTokenState {
   moverIdx: number;
@@ -179,6 +194,19 @@ export interface LocalReactionEntry {
   key: number;
 }
 
+export interface TokenCelebrationState {
+  id: number;
+  seatIdx: number;
+  charId: CharacterArchetypeId | null;
+  gender: CharacterGender;
+  colorHex: number;
+  playerName: string;
+  tokenTitle: string;
+  tokenEmoji: string;
+  kind: CharacterCelebrationKind;
+  until: number;
+}
+
 export interface GameStoreState {
   screen: ScreenMode;
   activeModal: ActiveModal;
@@ -229,7 +257,9 @@ export interface GameStoreState {
   rankings: RankingEntry[];
   winner: number | null;
   winAnimationCompleted: boolean;
+  matchId: string;
   matchStartedAt: number | null;
+  onlineMatchStartedAt: number | null;
   matchDurationSec: number | null;
   bannerText: string;
   speakingSeat: number | null;
@@ -238,6 +268,7 @@ export interface GameStoreState {
   dethroneAlertedLeaders: number[];
   rivalryBanner: RivalryBannerState | null;
   localReactions: Record<number, LocalReactionEntry>;
+  tokenCelebration: TokenCelebrationState | null;
 
   // Prompts
   pendingCoachMove: PendingMoveChoice | null;
@@ -323,12 +354,26 @@ export interface GameStoreState {
   triggerReaction: (seatIdx: number, emoji: string) => void;
   recordLocalReaction: (seatIdx: number, emoji: string) => void;
   clearRivalryBanner: () => void;
+  triggerTokenCelebration: (seatIdx: number, kind?: CharacterCelebrationKind) => void;
+  clearTokenCelebration: () => void;
   speakPlayerText: (seatIdx: number, text: string) => void;
   toggleAiVoiceMute: () => void;
   toggleSeatMute: (seatIdx: number) => void;
   triggerAiLine: (seatIdx: number, event?: BanterEvent) => void;
 
   // Daily Progression & Settings Unlocks
+  refreshDailyMissionsAction: () => void;
+  claimDailyMissionsChestAction: () => {
+    claimed: boolean;
+    gemsAwarded: number;
+    newStreak: number;
+  };
+  unlockItemWithGemsAction: (
+    category: UnlockCategory,
+    itemId: string,
+    itemLabel?: string,
+    equipOnUnlock?: boolean,
+  ) => boolean;
   claimDailyRewardAction: () => {
     claimed: boolean;
     category?: UnlockCategory;
@@ -370,6 +415,7 @@ export interface GameStoreState {
     secretWhispers?: boolean;
     hostSeatIndex?: number;
     timerConfig: { enabled: boolean; duration: 60 | 90 | 120 | 0 };
+    startedAt?: number | null;
     seats: Record<number, RoomSeatPublic>;
     match: Record<string, unknown> | null;
     voiceParticipants?: VoiceCallParticipant[];
@@ -383,7 +429,12 @@ export interface GameStoreState {
     isAutoPlay?: boolean;
     actionSeq?: number;
   }) => void;
-  applyServerMatchEnded: (payload: { winner: number; rankings: RankingEntry[] }) => void;
+  applyServerMatchEnded: (payload: {
+    winner: number;
+    rankings: RankingEntry[];
+    startedAt?: number | null;
+    durationSec?: number | null;
+  }) => void;
   playSyncedAiDialogue: (seatIdx: number, event: BanterEvent, lineIdx: number) => void;
   playSyncedRivalryEvent: (payload: {
     kind: RivalryCalloutKind;
@@ -450,11 +501,17 @@ let rivalryBannerTimer: ReturnType<typeof setTimeout> | null = null;
 let rivalryBannerSeq = 0;
 let reactionSeq = 0;
 const localReactionTimers = new Map<number, ReturnType<typeof setTimeout>>();
+let tokenCelebrationTimer: ReturnType<typeof setTimeout> | null = null;
+let tokenCelebrationSeq = 0;
 
 function clearRivalryUiTimers() {
   if (rivalryBannerTimer) {
     clearTimeout(rivalryBannerTimer);
     rivalryBannerTimer = null;
+  }
+  if (tokenCelebrationTimer) {
+    clearTimeout(tokenCelebrationTimer);
+    tokenCelebrationTimer = null;
   }
   localReactionTimers.forEach((t) => clearTimeout(t));
   localReactionTimers.clear();
@@ -946,6 +1003,37 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       ? Math.max(1, Math.round((Date.now() - st.matchStartedAt) / 1000))
       : null;
 
+    let nextProgression = st.progression;
+    const localMissionSeat = st.isOnline
+      ? typeof st.mySeat === 'number' && st.mySeat >= 0 && st.mySeat < 5
+        ? st.mySeat
+        : -1
+      : st.players.findIndex((p) => !p.isAI);
+    if (!st.isOnline) {
+      const localKeyId = st.matchId || `local_${st.matchStartedAt || Date.now()}`;
+      const localMatchKey = `local:${localKeyId}:${st.matchStartedAt || 0}`;
+      recordCompletedMatch({
+        matchKey: localMatchKey,
+        isOnline: false,
+        isTournament: st.isTournament,
+        mode: st.isTournament ? 'Tournament' : '5-Way',
+        winnerIdx,
+        durationSec: matchDurationSec,
+        players: st.players,
+        activeSeats: [true, true, true, true, true],
+        rankings,
+        playerStats: st.playerStats,
+        balances: nextStats.balances,
+      });
+      if (localMissionSeat >= 0) {
+        nextProgression = recordMatchEndMissions(
+          st.progression,
+          localMatchKey,
+          winnerIdx === localMissionSeat,
+        ).nextState;
+      }
+    }
+
     set({
       matchOver: true,
       winner: winnerIdx,
@@ -953,6 +1041,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       matchDurationSec,
       rankings,
       winStats: nextStats,
+      progression: nextProgression,
       movesAvailable: [],
       turnAutoPlay: false,
       pendingCoachMove: null,
@@ -1184,6 +1273,12 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     const nextGrudges = st.grudges.map((g) => (g ? { ...g } : null));
     let hitLeaderBanner = '';
 
+    const localMissionSeat = st.isOnline
+      ? typeof st.mySeat === 'number' && st.mySeat >= 0 && st.mySeat < 5
+        ? st.mySeat
+        : -1
+      : st.players.findIndex((p) => !p.isAI);
+
     if (outcome.reachedCenterHome) {
       extraEarned = true;
       extraReason = 'home';
@@ -1191,6 +1286,12 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         sfx.playCharacterAction(charId, charGender, 'center_home');
       }
       emitBanter(pIdx, 'pawn_home');
+      if (pIdx === localMissionSeat) {
+        const res = recordMissionProgress(get().progression, 'center_home', 1);
+        if (res.nextState !== get().progression) {
+          set({ progression: res.nextState });
+        }
+      }
     } else if (startPos >= 0 && startPos < COLORED_PATH_START_POS && nextPawns[pIdx][pawnIdx].pos >= COLORED_PATH_START_POS) {
       if (charId && outcome.capturedVictims.length === 0) {
         sfx.playCharacterAction(charId, charGender, 'home_stretch');
@@ -1207,6 +1308,16 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         sfx.playCharacterCapture(charId, charGender);
       } else {
         sfx.play('capture');
+      }
+      if (pIdx === localMissionSeat) {
+        const res = recordMissionProgress(
+          get().progression,
+          'capture',
+          outcome.capturedVictims.length,
+        );
+        if (res.nextState !== get().progression) {
+          set({ progression: res.nextState });
+        }
       }
 
       const victimIdx = outcome.capturedVictims[0].playerIdx;
@@ -1428,7 +1539,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     rankings: [],
     winner: null,
     winAnimationCompleted: false,
+    matchId: '',
     matchStartedAt: null,
+    onlineMatchStartedAt: null,
     matchDurationSec: null,
     bannerText: '',
     speakingSeat: null,
@@ -1437,6 +1550,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     dethroneAlertedLeaders: [],
     rivalryBanner: null,
     localReactions: {},
+    tokenCelebration: null,
 
     pendingCoachMove: null,
     pendingGulMove: null,
@@ -1648,7 +1762,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     setSceneHandlers: (sceneHandlers) => {
       if (!sceneHandlers.showSpeech && !sceneHandlers.spawnReaction) {
         clearRivalryUiTimers();
-        set({ sceneHandlers, rivalryBanner: null, localReactions: {} });
+        set({ sceneHandlers, rivalryBanner: null, localReactions: {}, tokenCelebration: null });
         return;
       }
       set({ sceneHandlers });
@@ -1741,7 +1855,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         aiTokenOverrides: nextAiTokenOverrides,
         winner: null,
         winAnimationCompleted: false,
+        matchId: `g_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         matchStartedAt: Date.now(),
+        onlineMatchStartedAt: null,
         matchDurationSec: null,
         rankings: [],
         rivalry: null,
@@ -1749,6 +1865,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         dethroneAlertedLeaders: [],
         rivalryBanner: null,
         localReactions: {},
+        tokenCelebration: null,
         bannerText: `${st.players[0].name}: ${translate(st.prefs.language, 'roll_hint')}`,
       });
 
@@ -1800,6 +1917,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         dethroneAlertedLeaders: [],
         rivalryBanner: null,
         localReactions: {},
+        tokenCelebration: null,
         voiceCallJoined: false,
         voiceCallConnecting: false,
         voiceCallMuted: false,
@@ -1887,6 +2005,12 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           ? 'double6'
           : null;
 
+      const localMissionSeat = st.players.findIndex((p) => !p.isAI);
+      let nextProgression = st.progression;
+      if (pIdx === localMissionSeat && (lucky7.applied || rawDice[0] + rawDice[1] === 7)) {
+        nextProgression = recordMissionProgress(st.progression, 'lucky7', 1).nextState;
+      }
+
       set({
         isRolling: true,
         dice: finalDice,
@@ -1896,6 +2020,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         extraTurnEarned: extraEarned,
         extraTurnReason: extraReason,
         turnCapturedPawn: false,
+        progression: nextProgression,
         bannerText: `${player.name} rolling...`,
       });
 
@@ -2443,6 +2568,51 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       emitBanter(seatIdx, event, 0, true);
     },
 
+    triggerTokenCelebration: (seatIdx, kind = 'center_home') => {
+      const st = get();
+      if (!st.gameStarted || st.matchOver || st.isPaused) return;
+      if (seatIdx < 0 || seatIdx >= st.players.length) return;
+      const player = st.players[seatIdx];
+      if (!player) return;
+      const charId = resolveCharacterId(st.prefs.tokenStyle, seatIdx, st.aiTokenOverrides);
+      const gender = resolveCharacterGender(st.prefs.tokenGenderMode, player.gender);
+      const hexStr = getPlayerColor(seatIdx, st.isTournament).replace('#', '');
+      const colorHex = Number.parseInt(hexStr, 16) || 0xf1c40f;
+      const meta = charId ? getCharacterMeta(charId) : null;
+      const celId = ++tokenCelebrationSeq;
+      const durationMs = 1750;
+      if (tokenCelebrationTimer) {
+        clearTimeout(tokenCelebrationTimer);
+        tokenCelebrationTimer = null;
+      }
+      set({
+        tokenCelebration: {
+          id: celId,
+          seatIdx,
+          charId,
+          gender,
+          colorHex,
+          playerName: stripSeatTag(player.name),
+          tokenTitle: meta ? meta.label : 'Classic Pawn',
+          tokenEmoji: meta ? meta.emoji : '♟️',
+          kind,
+          until: Date.now() + durationMs,
+        },
+      });
+      tokenCelebrationTimer = setTimeout(() => {
+        tokenCelebrationTimer = null;
+        set((cur) => (cur.tokenCelebration?.id === celId ? { tokenCelebration: null } : cur));
+      }, durationMs);
+    },
+
+    clearTokenCelebration: () => {
+      if (tokenCelebrationTimer) {
+        clearTimeout(tokenCelebrationTimer);
+        tokenCelebrationTimer = null;
+      }
+      set({ tokenCelebration: null });
+    },
+
     // Authoritative server sync handlers
       setRoomJoined: ({ roomCode, seatIndex, amHost, roomState }) => {
       const st = get();
@@ -2491,13 +2661,21 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         pendingSaveToken: null,
         penaltySaveUsedThisMatch: [0, 0, 0, 0, 0],
         winAnimationCompleted: false,
+        matchId: `online_${roomCode}`,
         matchStartedAt: roomState.started ? Date.now() : null,
+        onlineMatchStartedAt:
+          typeof (roomState as { startedAt?: number | null }).startedAt === 'number'
+            ? (roomState as { startedAt?: number | null }).startedAt ?? null
+            : roomState.started
+              ? Date.now()
+              : null,
         matchDurationSec: null,
         rivalry: null,
         grudges: createEmptyGrudges(),
         dethroneAlertedLeaders: [],
         rivalryBanner: null,
         localReactions: {},
+        tokenCelebration: null,
       });
       if (roomState.started && roomState.match) {
         get().applyServerRoomUpdate({ code: roomCode, ...roomState });
@@ -2635,6 +2813,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       if (patch.pawns) {
         patch.rivalry = evaluateRivalryState(patch.pawns, -1);
       }
+      if (typeof roomState.startedAt === 'number' && roomState.startedAt > 0) {
+        patch.onlineMatchStartedAt = roomState.startedAt;
+      }
       if (isFreshOnlineMatch) {
         clearRivalryUiTimers();
         patch.saveTokenUsedThisMatch = [false, false, false, false, false];
@@ -2642,6 +2823,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         patch.penaltySaveUsedThisMatch = [0, 0, 0, 0, 0];
         patch.winAnimationCompleted = false;
         patch.matchStartedAt = Date.now();
+        if (typeof roomState.startedAt !== 'number' || roomState.startedAt <= 0) {
+          patch.onlineMatchStartedAt = patch.matchStartedAt;
+        }
         patch.matchDurationSec = null;
         patch.rivalry = patch.pawns ? evaluateRivalryState(patch.pawns, -1) : null;
         patch.grudges = createEmptyGrudges();
@@ -2654,6 +2838,57 @@ export const useGameStore = create<GameStoreState>((set, get) => {
 
       set(patch);
 
+      if (roomState.matchEnded && roomState.started && roomState.match) {
+        const m = roomState.match as Record<string, unknown>;
+        const resyncWinner = typeof m.winner === 'number' ? m.winner : 0;
+        const resyncStats = (m.playerStats as PlayerStats[]) || nextPlayers.map(() => ({
+          captures_made: 0,
+          times_captured: 0,
+          penalties: 0,
+        }));
+        const resyncPawns = (m.pawns as PawnState[][]) || st.pawns;
+        const resyncRankings =
+          Array.isArray(m.rankings) && m.rankings.length > 0
+            ? (m.rankings as RankingEntry[])
+            : getPlayerRankings(resyncPawns, nextPlayers, resyncStats, resyncWinner);
+        const effectiveStartedAt =
+          (typeof roomState.startedAt === 'number' && roomState.startedAt > 0
+            ? roomState.startedAt
+            : null) ??
+          patch.onlineMatchStartedAt ??
+          st.onlineMatchStartedAt ??
+          st.matchStartedAt ??
+          0;
+        const resyncDurationSec =
+          effectiveStartedAt > 0
+            ? Math.max(1, Math.round((Date.now() - effectiveStartedAt) / 1000))
+            : null;
+        const onlineMatchKey = `online:${roomState.code}:${effectiveStartedAt}`;
+        recordCompletedMatch({
+          matchKey: onlineMatchKey,
+          isOnline: true,
+          mode: 'Online',
+          winnerIdx: resyncWinner,
+          mySeat: st.mySeat ?? 0,
+          durationSec: resyncDurationSec,
+          players: nextPlayers,
+          activeSeats: [true, true, true, true, true],
+          rankings: resyncRankings,
+          playerStats: resyncStats,
+        });
+        if (typeof st.mySeat === 'number' && st.mySeat >= 0 && st.mySeat < 5) {
+          const curProg = get().progression;
+          const missionRes = recordMatchEndMissions(
+            curProg,
+            onlineMatchKey,
+            resyncWinner === st.mySeat,
+          );
+          if (missionRes.nextState !== curProg) {
+            set({ progression: missionRes.nextState });
+          }
+        }
+      }
+
       if (roomState.started && roomState.match && patch.hasRolled === false) {
         sfx.stopHeartbeat();
       }
@@ -2661,7 +2896,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         void sfx.playMusic(st.prefs.musicId);
       }
 
-      if (wasStarted && roomState.started && roomState.match && patch.pawns) {
+      if (wasStarted && !isFreshOnlineMatch && roomState.started && roomState.match && patch.pawns) {
         const nextPawns = patch.pawns;
         const nextStats = patch.playerStats || prevPlayerStats;
         let capturedNow = false;
@@ -2670,6 +2905,48 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         let movedSeat = -1;
         let reachedCenterHome = false;
         let enteredHomeStretch = false;
+
+        if (typeof st.mySeat === 'number' && st.mySeat >= 0 && st.mySeat < 5) {
+          const myIdx = st.mySeat;
+          const capDelta = Math.max(
+            0,
+            (nextStats[myIdx]?.captures_made || 0) - (prevPlayerStats[myIdx]?.captures_made || 0),
+          );
+          if (capDelta > 0) {
+            const capDedup =
+              typeof roomState.actionSeq === 'number' && roomState.actionSeq > 0
+                ? `cap:${roomState.code}:${roomState.actionSeq}`
+                : undefined;
+            const curProg = get().progression;
+            const capRes = recordMissionProgress(curProg, 'capture', capDelta, capDedup);
+            if (capRes.nextState !== curProg) {
+              set({ progression: capRes.nextState });
+            }
+          }
+
+          let myHomeDelta = 0;
+          for (let j = 0; j < 4; j++) {
+            const oldP = prevPawns[myIdx]?.[j];
+            const newP = nextPawns[myIdx]?.[j];
+            if (!oldP || !newP) continue;
+            const wasFinished = oldP.status === 'finished' || oldP.pos >= CENTER_HOME_POS;
+            const isNowFinished = newP.status === 'finished' || newP.pos >= CENTER_HOME_POS;
+            if (!wasFinished && isNowFinished) {
+              myHomeDelta += 1;
+            }
+          }
+          if (myHomeDelta > 0) {
+            const homeDedup =
+              typeof roomState.actionSeq === 'number' && roomState.actionSeq > 0
+                ? `home:${roomState.code}:${roomState.actionSeq}`
+                : undefined;
+            const curProg = get().progression;
+            const homeRes = recordMissionProgress(curProg, 'center_home', myHomeDelta, homeDedup);
+            if (homeRes.nextState !== curProg) {
+              set({ progression: homeRes.nextState });
+            }
+          }
+        }
 
         for (let i = 0; i < 5; i++) {
           if ((nextStats[i]?.captures_made || 0) > (prevPlayerStats[i]?.captures_made || 0)) {
@@ -2742,13 +3019,25 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       }
     },
 
-    applyServerDiceRoll: ({ dice, player, isLucky7, isAutoPlay }) => {
+    applyServerDiceRoll: ({ dice, player, isLucky7, isAutoPlay, actionSeq }) => {
       if (isLucky7) {
         sfx.play('lucky7');
         get().showToast('✨ Lucky 7 Bonus! Converted to 6 + 6 + Extra Turn!');
       }
       if (rollTimeout) clearTimeout(rollTimeout);
       const st = get();
+      let nextProgression = st.progression;
+      if (
+        typeof st.mySeat === 'number' &&
+        st.mySeat === player &&
+        (isLucky7 || dice[0] + dice[1] === 7)
+      ) {
+        const rollDedup =
+          typeof actionSeq === 'number' && actionSeq > 0
+            ? `roll:${st.roomCode || 'room'}:${actionSeq}`
+            : undefined;
+        nextProgression = recordMissionProgress(st.progression, 'lucky7', 1, rollDedup).nextState;
+      }
       const closePrompt =
         st.activeModal === 'coachSkip' ||
         st.activeModal === 'penaltySave' ||
@@ -2757,6 +3046,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         isRolling: true,
         dice,
         currentPlayer: player,
+        progression: nextProgression,
         ...(isAutoPlay ? { turnAutoPlay: true, turnSecondsLeft: 0 } : {}),
         ...(closePrompt ? { activeModal: null, pendingCoachMove: null, pendingGulMove: null } : {}),
       });
@@ -2768,7 +3058,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       }, 820);
     },
 
-    applyServerMatchEnded: ({ winner, rankings }) => {
+    applyServerMatchEnded: ({ winner, rankings, startedAt, durationSec }) => {
       sfx.play('win');
       sfx.setLiveVoiceActive(false);
       const st = get();
@@ -2797,9 +3087,41 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         sfx.evictAudioClipCache(w.clip);
         revokeAudioUrl(w.clip);
       });
-      const matchDurationSec = st.matchStartedAt
-        ? Math.max(1, Math.round((Date.now() - st.matchStartedAt) / 1000))
-        : null;
+      const effectiveStartedAt =
+        (typeof startedAt === 'number' && startedAt > 0 ? startedAt : null) ??
+        st.onlineMatchStartedAt ??
+        st.matchStartedAt ??
+        0;
+      const matchDurationSec =
+        typeof durationSec === 'number' && Number.isFinite(durationSec) && durationSec > 0
+          ? Math.round(durationSec)
+          : effectiveStartedAt > 0
+            ? Math.max(1, Math.round((Date.now() - effectiveStartedAt) / 1000))
+            : null;
+
+      const onlineMatchKey = `online:${st.roomCode || 'room'}:${effectiveStartedAt}`;
+      recordCompletedMatch({
+        matchKey: onlineMatchKey,
+        isOnline: true,
+        mode: 'Online',
+        winnerIdx: winner,
+        mySeat: st.mySeat ?? 0,
+        durationSec: matchDurationSec,
+        players: st.players,
+        activeSeats: [true, true, true, true, true],
+        rankings,
+        playerStats: st.playerStats,
+      });
+
+      let nextProgression = st.progression;
+      if (typeof st.mySeat === 'number' && st.mySeat >= 0 && st.mySeat < 5) {
+        nextProgression = recordMatchEndMissions(
+          st.progression,
+          onlineMatchKey,
+          winner === st.mySeat,
+        ).nextState;
+      }
+
       set({
         matchOver: true,
         winner,
@@ -2807,6 +3129,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         matchDurationSec,
         rankings,
         winStats: nextWinStats,
+        progression: nextProgression,
         turnExpiresAt: null,
         turnAutoPlay: false,
         pendingCoachMove: null,
@@ -3278,6 +3601,57 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     },
 
     setWhisperRecordingSeat: (whisperRecordingSeat) => set({ whisperRecordingSeat }),
+
+    refreshDailyMissionsAction: () => {
+      const st = get();
+      const nextProg = refreshDailyMissionsForDate(st.progression);
+      if (nextProg !== st.progression) {
+        set({ progression: nextProg });
+      }
+    },
+
+    claimDailyMissionsChestAction: () => {
+      const st = get();
+      const res = claimDailyMissionsChest(st.progression);
+      if (!res.claimed) {
+        return { claimed: false, gemsAwarded: 0, newStreak: res.newStreak };
+      }
+      set({ progression: res.nextState });
+      if (res.unlockedItem) {
+        get().showToast(
+          `🎁 +${res.gemsAwarded} 💎 Gems! 🔥 ${res.newStreak}d Streak • Bonus: ${res.unlockedItem.itemLabel}`,
+        );
+      } else {
+        get().showToast(
+          `🎁 Daily Chest: +${res.gemsAwarded} 💎 Gems! 🔥 ${res.newStreak}-Day Streak`,
+        );
+      }
+      return {
+        claimed: true,
+        gemsAwarded: res.gemsAwarded,
+        newStreak: res.newStreak,
+      };
+    },
+
+    unlockItemWithGemsAction: (category, itemId, itemLabel, equipOnUnlock = true) => {
+      const st = get();
+      const res = unlockItemWithGems(st.progression, category, itemId);
+      if (!res.unlocked) {
+        if (res.reason === 'insufficient_gems') {
+          get().showToast(`💎 Need ${res.cost} Streak Gems (earn Gems in Daily Missions!)`);
+        }
+        return false;
+      }
+      set({ progression: res.nextState });
+      if (equipOnUnlock) {
+        if (category === 'tokens') get().updatePrefs({ tokenStyle: itemId as SavedPreferences['tokenStyle'] });
+        else if (category === 'backgrounds') get().updatePrefs({ backgroundId: itemId });
+        else if (category === 'boardLayouts') get().updatePrefs({ boardThemeId: itemId });
+        else if (category === 'diceLayouts') get().updatePrefs({ diceStyle: itemId });
+      }
+      get().showToast(`💎 Unlocked (${res.cost} Gems) & Equipped: ${itemLabel || itemId}`);
+      return true;
+    },
 
     claimDailyRewardAction: () => {
       const st = get();
