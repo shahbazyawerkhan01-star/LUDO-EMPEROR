@@ -200,6 +200,7 @@ export const Hud: React.FC<HudProps> = ({
     isOnline,
     mySeat,
     matchOver,
+    activeModal,
     turnSecondsLeft,
     turnAutoPlay,
     prefs,
@@ -212,6 +213,9 @@ export const Hud: React.FC<HudProps> = ({
     incomingWhispers,
     whisperBadges,
     pendingVoiceNotes,
+    rivalry: storeRivalry,
+    rivalryBanner,
+    chatMessages,
     selectDieIndex,
     rollLocalDice,
     setActiveModal,
@@ -227,6 +231,7 @@ export const Hud: React.FC<HudProps> = ({
   } = useGameStore();
 
   const [isRecording, setIsRecording] = useState(() => voiceNoteRecorder.isRecording());
+  const [recentChatNow, setRecentChatNow] = useState(() => Date.now());
 
   useEffect(() => {
     void preloadRewardedAd('wish_set');
@@ -275,7 +280,31 @@ export const Hud: React.FC<HudProps> = ({
     });
   }, [players, pawns, isTournament]);
 
-  const rivalry = useMemo(() => evaluateRivalryState(pawns, -1), [pawns]);
+  const rivalry = useMemo(
+    () => storeRivalry || evaluateRivalryState(pawns, -1),
+    [storeRivalry, pawns],
+  );
+
+  const recentChat = useMemo(() => {
+    for (let i = chatMessages.length - 1; i >= 0; i--) {
+      const m = chatMessages[i];
+      if (!m || m.kind === 'whisper_in' || m.kind === 'whisper_out' || m.kind === 'whisper_notice') {
+        continue;
+      }
+      if (recentChatNow - m.timestamp <= 5000) {
+        return m;
+      }
+      break;
+    }
+    return null;
+  }, [chatMessages, recentChatNow]);
+
+  useEffect(() => {
+    if (!chatMessages.length) return;
+    setRecentChatNow(Date.now());
+    const t = setTimeout(() => setRecentChatNow(Date.now()), 5100);
+    return () => clearTimeout(t);
+  }, [chatMessages]);
 
   const isMyTurn = isOnline ? mySeat === currentPlayer : !players[currentPlayer]?.isAI;
   const canRoll = isMyTurn && !hasRolled && !isRolling && !turnAutoPlay;
@@ -366,7 +395,7 @@ export const Hud: React.FC<HudProps> = ({
                 boxShadow: isAiSpeakingNow
                   ? 'inset 0 0 0 3px #f1c40f'
                   : isDethroneTarget
-                    ? 'inset 0 0 0 2px #ff4757'
+                    ? 'inset 0 0 0 2px #ff4757, 0 0 14px rgba(255, 71, 87, 0.65)'
                     : currentPlayer === entry.idx
                       ? 'inset 0 0 0 2px #ffffff'
                       : undefined,
@@ -408,6 +437,29 @@ export const Hud: React.FC<HudProps> = ({
 
       {/* Portrait Game Title */}
       <h1 id="title">{isTournament ? '👑 TOURNAMENT LUDO 5 WAY' : 'LUDO DETHRONED 5 WAY'}</h1>
+
+      {/* Top Live Rivalry Commentary Banner (Non-interactive, cleared during modals/prompts) */}
+      {rivalryBanner && !activeModal && !matchOver ? (
+        <div
+          id="rivalry-banner"
+          className={`rivalry-banner-${rivalryBanner.kind}`}
+          role="status"
+          aria-live="polite"
+        >
+          <span className="rivalry-banner-icon" aria-hidden="true">
+            {rivalryBanner.icon}
+          </span>
+          <div className="rivalry-banner-body">
+            <div className="rivalry-banner-title">{rivalryBanner.title}</div>
+            <div className="rivalry-banner-message">{rivalryBanner.message}</div>
+          </div>
+        </div>
+      ) : recentChat && !activeModal && !matchOver && speakingSeat === null ? (
+        <div id="recent-chat-pill" role="status" aria-live="polite">
+          <span className="recent-chat-sender">{stripSeatTag(recentChat.sender)}:</span>
+          <span className="recent-chat-text">{recentChat.text}</span>
+        </div>
+      ) : null}
 
       {/* Board Nameplates Layer (Profile / Reactions / Speech / Whisper across Local & Online) */}
       {nameplates.map((plate) => {

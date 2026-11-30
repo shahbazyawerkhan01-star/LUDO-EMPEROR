@@ -1221,6 +1221,46 @@ export interface RivalryState {
   tier: RivalryTier;
 }
 
+export interface GrudgeEntry {
+  targetIdx: number;
+  turnsLeft: number;
+}
+
+export function createEmptyGrudges(): (GrudgeEntry | null)[] {
+  return [null, null, null, null, null];
+}
+
+export function recordCaptureGrudge(
+  grudges: (GrudgeEntry | null)[],
+  attackerIdx: number,
+  victimIdx: number,
+): { revengeHit: boolean } {
+  let revengeHit = false;
+  if (
+    attackerIdx >= 0 &&
+    attackerIdx < 5 &&
+    grudges[attackerIdx] &&
+    grudges[attackerIdx]!.targetIdx === victimIdx
+  ) {
+    revengeHit = true;
+    grudges[attackerIdx] = null;
+  }
+  if (victimIdx >= 0 && victimIdx < 5 && victimIdx !== attackerIdx) {
+    grudges[victimIdx] = { targetIdx: attackerIdx, turnsLeft: 6 };
+  }
+  return { revengeHit };
+}
+
+export function decrementSeatGrudge(grudges: (GrudgeEntry | null)[], seatIdx: number): void {
+  if (seatIdx < 0 || seatIdx >= 5) return;
+  const entry = grudges[seatIdx];
+  if (!entry) return;
+  entry.turnsLeft -= 1;
+  if (entry.turnsLeft <= 0) {
+    grudges[seatIdx] = null;
+  }
+}
+
 export interface AIMoveRivalryOptions {
   personality?: string;
   grudgeTargetIdx?: number | null;
@@ -1244,10 +1284,14 @@ export function getMatchLeader(pawns: PawnState[][], excludePIdx: number): { lea
   return { leaderIdx, score: maxScore };
 }
 
-export function evaluateRivalryState(pawns: PawnState[][], excludePIdx = -1): RivalryState {
+export function evaluateRivalryState(
+  pawns: PawnState[][],
+  excludePIdx = -1,
+  active: boolean[] = [true, true, true, true, true],
+): RivalryState {
   const entries: Array<{ idx: number; pct: number; rawScore: number }> = [];
   for (let i = 0; i < 5; i++) {
-    if (i === excludePIdx) continue;
+    if (i === excludePIdx || active[i] === false) continue;
     const { percentage } = getPlayerProgressPercent(pawns, i);
     let rawScore = 0;
     for (const p of pawns[i] || []) {

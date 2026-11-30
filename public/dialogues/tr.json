@@ -1,1 +1,146 @@
-{"turn":["Hahaha! İzleyin ve öğrenin dostlar, gerçek büyü geliyor! 😂✨","Yolumdan çekilin! Sıra bende ve kimse güvende değil! 😡🔥","Benim sıram geldi! Liderliği almak için büyük bir zar lazım! 🎉🚀","İşte usta hamlem geliyor! Nefesinizi tutun! 😏🎲","Kader zarların ucunda! Bakalım ne çıkacak! ⚡🎲"],"roll":["Hahaha! Gel bakalım güzel altım, seni çok bekledim! 😂🎲","Şimdi altı gelmezse gerçekten çok sinirleneceğim! 😡💥","Zarları büyük bir umutla sallıyorum! Muazzam bir sayı gelsin! 🎉✨","Bu atışı çok iyi izleyin! Buna hazır değilsiniz! 😏🔥","Kader atışı! Bu hamle tahtadaki her şeyi değiştirebilir! ⚡🎲"],"lucky_roll":["Hahaha! Çift altı! Durdurulamaz bir şans ve kudret! 😂💥","Güm! Çift altı! Tam bir yıkıma hazır olun! 😡⚔️","Evet! Tahtada bir altı ve bana bir hak daha! Harika! 🎉🔥","Kıskananlar izlesin, zarlar sadece gerçek şampiyonları sever! 😏🚀","Krallara layık bir atış! Taca yakışan sayılar geldi! 👑⚡"],"capture":["Hahaha! Taşını dosdoğru evine geri yolladım! Güle güle! 😂👋","Yoluma çıkmaya nasıl cüret edersin? Bedelini öde! Nakavt! 😡💥","Hedef kilitlendi ve yok edildi! Başlangıç noktasına dön! 🎉🔥","Kişisel algılama, Ludo'nun acımasız kanunu bu! Bir dahaki sefere artık! 😏🎯","Güm! Taşın tahtadan uçtu gitti! Köşede ağlayabilirsin! ⚡💀"],"captured":["Yok artık! Kim beni bu kadar acımasızca vuruyor böyle! 😂💔","Benim taşıma dokunmaya nasıl cüret edersin! Çok fena ödeyeceksin! 😡🔥","İntikamım çok acı olacak, bu sözlerimi sakın unutma! ⚔️👿","Şimdilik sevin bakalım! Karşı saldırım çok sert olacak! 😏🚀","Bu kadar şanssızlık olmaz! Tam da evin kapısının önünde vuruldum! 😭⚡"],"lucky7":["Hahaha! 7 Kuralı hayatımı kurtardı! Mucizevi çift altı! 😂🎲","Sıkıştığımı mı sandınız? Şanslı Yedi intikamımı alıyor! 😡⚡","Şanslı Yedi'nin saf büyüsü! Gökten inen mucize! 🎉✨","Kadere karşı koyamazsınız! Yedi her zaman hükmeder! 😏🔥","Büyük patlama! Şanslı Yedi bütün oyunu tersine çevirdi! 💥🚀"],"home_stretch":["Hahaha! Zafere giden kırmızı halıma bakın! Yolu açın! 😂🚀","Sakın burada taşıma yaklaşmayı aklınızdan bile geçirmeyin! Geri durun! 😡🔥","Son düzlük! Şampiyonluğa sadece birkaç adım kaldı! 🏁✨","Hepiniz çok geride kaldınız! Kürsüde görüşürüz artık! 😏👑","Kalbim küt küt atıyor! Kazanmak için sadece tek bir zar kaldı! 💓🎲"],"pawn_home":["Hahaha! Taş güvenle yuvaya girdi! Dokunun da görelim! 😂💪","İşte bu! Bir taş güvende, şimdi sıra diğerlerini ezmekte! 😡🔥","Sağ salim eve ulaştı! Bir taş daha zafer üçgeninde! 🎉🏠","Kusursuz bir isabet! Hükümdarlara yakışır bir giriş! 😏👑","Büyük bir rahatlama! Şampiyonluk kupası çok yakında! ✨🎯"],"win":["Hahaha! Ludo'nun mutlak İmparatoru benim! Önümde eğilin! 😂🎉","Bana karşı kimsenin şansı olmadığını söylemiştim! Zafer benim! 🔥🥇","Şampiyon kutlama yapıyor! Altın taç benim hakkım! 👑🏆","Hemen yenildiniz mi? Bir dahaki maça kadar iyi çalışın! 😏🚀","Tarihi bir ders verdik! Tahtada tam bir hakimiyet! 💥⭐"],"loss":["Hahaha! Çok iyi oynadınız! İmparatorlar da bazen mola verir! 😂🎲","Şimdilik zaferinizin tadını çıkarın! Rövanş çok acımasız olacak! 😡⚔️","Muhteşem ve heyecan dolu bir maçtı! Kazananı tebrik ederim! 👏🤝","Tamamen acemi şansı! Cesaretiniz varsa bir el daha atalım! 😏🔥","Zarlar son anda beni sırtımdan bıçakladı! Müthiş bir savaştı! 💔⚡"],"banter":["Bu kargaşayı çok seviyorum ama dürüst olalım, buranın patronu benim! 😂🎲","Dikkatli oynayın! Tek bir hata yaparsanız sizi tahtadan silerim! 😡🔥","Ludo Dethroned coşkusu! Heyecan tavan yapmış durumda! 🚀👑","Neden bu kadar oyalanıyorsunuz? Atın şu zarları artık! 😏⏳","Gerilim giderek artıyor! Her an her şey değişebilir! ⚡✨"]}
+{
+  "turn": [
+    { "text": "Gençler kenara çekilin, şimdi şov zamanı! 🔥🎲", "roman": "Gencler kenara cekilin, sov zamani!" },
+    { "text": "Odak modu açıldı, bu tur kimse güvende değil! ⚡✨", "roman": "Odak modu acildi!" },
+    { "text": "Beni iyi izleyin, bu hamle ortalığı yakacak! 😎🎯", "roman": "Beni iyi izleyin!" },
+    { "text": "Sıra bende kanka, tahtayı tersine çevirmeye geldim! 🚀🔥", "roman": "Sira bende kanka!" },
+    { "text": "Stres yok, full aura. İzle ve gör! 😏🎲", "roman": "Stres yok, full aura!" },
+    { "text": "Bugün masanın patronu benim, hazır olun! 👑✨", "roman": "Masanin patronu benim!" },
+    { "text": "Gözünüzü kırpmayın, efsane bir oyun geliyor! 💥⚡", "roman": "Gozunuzu kirpmayin!" },
+    { "text": "Şimdi gerçek Ludo nasıl oynanır gösterelim! 👀🔥", "roman": "Gercek Ludo nasil oynanir!" },
+    { "text": "Güzel enerjiyle zarlara bırakalım işi! ✨🎲", "roman": "Guzel enerjiyle!" },
+    { "text": "Kemerleri bağlayın, kontrolü tamamen alıyorum! 😜🚀", "roman": "Kemerleri baglayin!" }
+  ],
+  "roll": [
+    { "text": "Hadi be zar, bir altı at da yüzümüz gülsün! 🙏🎲", "roman": "Bir alti at be zar!" },
+    { "text": "Şimdi bir gelirse cidden kafayı yerim burada! 😭💥", "roman": "Simdi bir gelirse kafayi yerim!" },
+    { "text": "Salladım zarı, büyük bir sayı gelsin lütfen! ⚡✨", "roman": "Buyuk bir sayi gelsin!" },
+    { "text": "Altı için dua edin arkadaşlar, çok kritik an! 🔥🎲", "roman": "Alti icin dua edin!" },
+    { "text": "Bu atışa dikkat, birazdan birinin canı yanacak! 😏🎯", "roman": "Birinin cani yanacak!" },
+    { "text": "Aman diyeyim zar, tam burada satma beni! 😬🎲", "roman": "Tam burada satma beni!" },
+    { "text": "Büyük oynuyorum, gelsin sağlam bir numara! 🚀🔥", "roman": "Gelsin saglam bir numara!" },
+    { "text": "Bir altı gelse tüm masayı karıştıracağım! 🎯⚡", "roman": "Masayi karistiracagim!" },
+    { "text": "Bakalım şans bugün kimden yana çıkacak! ✨😎", "roman": "Sans kimden yana!" },
+    { "text": "Çift altı çağırıyorum, kalpten istedim! 💥🎲", "roman": "Cift alti cagiriyorum!" }
+  ],
+  "lucky_roll": [
+    { "text": "Oha çift altı! Bu nasıl bir şans arkadaş! 🔥💥", "roman": "Oha cift alti!" },
+    { "text": "Zarlar bugün benim emrimde çalışıyor resmen! 😎🚀", "roman": "Zarlar emrimde calisiyor!" },
+    { "text": "Bum! Çift altı ve bedava bir hak daha! ⚔️🔥", "roman": "Bedava bir hak daha!" },
+    { "text": "Böyle akınca oyun aşırı keyifli oluyor ya! 😏🎲", "roman": "Asiri keyifli oluyor!" },
+    { "text": "Üst üste altı mı?! Hile mi açtın diyenler çıkar! ⚡👑", "roman": "Hile mi actin?!" },
+    { "text": "Efsane şans modu açık — durdurabilen beri gelsin! 🎉🔥", "roman": "Durdurabilen beri gelsin!" },
+    { "text": "Kıskananlar ekrana kilitlendi şu an, çift altı! 😜💥", "roman": "Kiskananlar kilitlendi!" },
+    { "text": "Turbo açıldı, peş peşe geliyorum bekleyin! 🚀✨", "roman": "Turbo acildi!" },
+    { "text": "Kral gibi atış, tam olması gerektiği yerde! 👑🎲", "roman": "Kral gibi atis!" },
+    { "text": "Müthiş enerji, buradan yürür giderim artık! 🔥😎", "roman": "Buradan yurur giderim!" }
+  ],
+  "lucky7": [
+    { "text": "Şanslı 7 resmen hayatımı kurtardı! Helal olsun! 🙌🎲", "roman": "Sansli 7 hayatimi kurtardi!" },
+    { "text": "Sıkıştım sandınız değil mi? 7 her şeyi bozdu! 🔥⚡", "roman": "7 her seyi bozdu!" },
+    { "text": "Yedi kuralı harika işledi, gökten çift altı indi! ✨🚀", "roman": "Gokten cift alti indi!" },
+    { "text": "Geri dönüş hikayesi tam şu an başladı! 😏💥", "roman": "Geri donus basladi!" },
+    { "text": "Şanslı Yedi en zor anda hiç yarı yolda bırakmaz! 🎯🔥", "roman": "Hic yari yolda birakmaz!" },
+    { "text": "Panik yok gençler, 7 bizim yanımızda! 😎🎲", "roman": "Panik yok!" },
+    { "text": "Acil kurtarma tamamlandı! Hesap sormaya geliyorum! ⚡👑", "roman": "Hesap sormaya geliyorum!" },
+    { "text": "Film gibi ters köşe oldu bu yedi! 💥✨", "roman": "Film gibi ters kose!" },
+    { "text": "Yeniden doğdum resmen, şimdi dikkat edin! 🚀😤", "roman": "Yeniden dogdum!" },
+    { "text": "Şans yüzüne güldü mü, 7 bile mucize yaratır! 🎲🔥", "roman": "7 bile mucize yaratir!" }
+  ],
+  "capture": [
+    { "text": "Hadi doğru lobiye kanka! Orada dinlen biraz! 💀👋", "roman": "Dogru lobiye kanka!" },
+    { "text": "Yolun ortasında uyuyakaldın — başa dönüş! 📸💥", "roman": "Basa donus!" },
+    { "text": "Kusura bakma dostum, o taş resmen gel vur beni diyordu! 😏🎯", "roman": "Kusura bakma dostum!" },
+    { "text": "Güle güle, bir dahaki altı da görüşürüz! 👋😜", "roman": "Gule gule!" },
+    { "text": "Temiz keskin nişancı atışı! Haritadan sildim! 🎯😎", "roman": "Haritadan sildim!" },
+    { "text": "Burası yasak bölge, park etmek yasak! 🚫💥", "roman": "Park etmek yasak!" },
+    { "text": "Bavulunu topla, eve dönüş biletin kesildi! 🧳👋", "roman": "Eve donus biletin kesildi!" },
+    { "text": "Kişisel algılama, oyunun kuralı acımasız! 🔥🎯", "roman": "Oyunun kurali acimasiz!" },
+    { "text": "Geçmiş olsun! Bir dahakine daha dikkatli oyna! ⚡💀", "roman": "Gecmis olsun!" },
+    { "text": "Reset tuşuna bastım! Sıradaki kurban kim?! 🚀😈", "roman": "Siradaki kim?!" }
+  ],
+  "captured": [
+    { "text": "Yok artık ya! Bu kadar insafsız vurulur mu?! 😭💔", "roman": "Bu kadar insafsiz vurulur mu?!" },
+    { "text": "Tam evin kapısında mı kırdın taşımı?! Çok koydu! 😡🔥", "roman": "Tam kapida mi kirdin?!" },
+    { "text": "Tamamdır, seni resmen kara listeye yazdım! 📝⚔️", "roman": "Kara listeye yazdim!" },
+    { "text": "Şimdi gül bakalım, intikamım iki katı olacak! 💥😠", "roman": "Intikamim iki kati olacak!" },
+    { "text": "Neden bütün masa bana odaklandı ya, hayırdır?! 😩🎯", "roman": "Neden herkes bana odaklandi?!" },
+    { "text": "Cidden içim cız etti bu hamlede, yazık oldu! 💔😫", "roman": "Icim ciz etti!" },
+    { "text": "Kötü adam modu açıldı — arkanıza iyi bakın! 👿🔥", "roman": "Arkaniza iyi bakin!" },
+    { "text": "Sevinmeye devam et, karşı saldırım fena gelecek! 😏🚀", "roman": "Karsi saldirim fena gelecek!" },
+    { "text": "Olsun, yaralı aslan daha tehlikeli olur! 🔥🦁", "roman": "Yarali aslan tehlikeli olur!" },
+    { "text": "Turlarını say, bunun hesabını tek tek soracağım! ⚡😤", "roman": "Hesabini soracagim!" }
+  ],
+  "pawn_home": [
+    { "text": "Bir taş kasada! Sıkıysa gelin de dokunun! 🏠💪", "roman": "Bir tas kasada!" },
+    { "text": "İçeride! Biri tamam, şimdi diğerlerini avlıyorum! 🔥✨", "roman": "Digerlerini avliyorum!" },
+    { "text": "Sağ salim eve ulaştı — mis gibi rahatlık! 🎉🏠", "roman": "Mis gibi rahatlik!" },
+    { "text": "Jilet gibi tertemiz giriş yaptım yuvaya! 😏👑", "roman": "Jilet gibi giris!" },
+    { "text": "Bu taş emekli oldu artık, sıfır stres! 😎🎯", "roman": "Sifir stres!" },
+    { "text": "Kupa kokusu gelmeye başladı bile! 🏆⚡", "roman": "Kupa kokusu geliyor!" },
+    { "text": "Yağ gibi kayıp yerine oturdu resmen! 🧈✨", "roman": "Yag gibi kaydi!" },
+    { "text": "Kalan taşlar sadece avlanmak için çıkacak şimdi! 🚀🔥", "roman": "Avlanmak icin cikacak!" },
+    { "text": "Oh be dünya varmış! Fırsatı kaçırdınız! 😜👑", "roman": "Firsati kacirdiniz!" },
+    { "text": "Zafere bir adım daha yaklaştık, tempo harika! 💥✨", "roman": "Zafere bir adim daha!" }
+  ],
+  "home_stretch": [
+    { "text": "Kırmızı halı serildi! Yolu açın geliyorum! 🏁🚀", "roman": "Yolu acin geliyorum!" },
+    { "text": "Şu kulvarıma yaklaşmayı bile düşünmeyin! 😡🔥", "roman": "Kulvarima yaklasmayin!" },
+    { "text": "Kazanmama kıl payı kaldı — nazar değmesin! 🙏✨", "roman": "Nazar degmesin!" },
+    { "text": "Dikiz aynasında bile görünmüyorsunuz artık! 😏👑", "roman": "Dikiz aynasinda yoksunuz!" },
+    { "text": "Kalbim küt küt atıyor — tam isabet bir zar lazım! 💓🎲", "roman": "Tam isabet bir zar lazim!" },
+    { "text": "Son düzlük yanıyor! Altın kupa göz kırpıyor! 🏆⚡", "roman": "Son duzluk yaniyor!" },
+    { "text": "Özel VIP şerit, trafik sıfır! 🛣️👑", "roman": "Ozel VIP serit!" },
+    { "text": "Maç sayısı gençler, tek doğru zar ve bitiyor! 🎯✨", "roman": "Mac sayisi gencler!" },
+    { "text": "Bu yolda beni durduracak kimse kalmadı! 😎🔥", "roman": "Kimse kalmadi!" },
+    { "text": "Nefesleri tutun, taç takmaya geliyorum! 💥🏁", "roman": "Tac takmaya geliyorum!" }
+  ],
+  "penalty": [
+    { "text": "Of ya! Yeme cezasını gözden kaçırmak çok pahalı oldu! ⚠️😭", "roman": "Cok pahali oldu!" },
+    { "text": "Taş kırmayı unuttum, hakem direkt cezayı kesti! 😤💥", "roman": "Hakem cezayi kesti!" },
+    { "text": "Cezadan dolayı başa mı döndüm?! Çok acıttı! 💔⚡", "roman": "Cok acitti!" },
+    { "text": "Pardon arkadaşlar dalmışım — hemen toparlıyorum! 👀🔥", "roman": "Hemen toparliyorum!" },
+    { "text": "Bu ceza kuralında gram acıma yokmuş! 💀⚠️", "roman": "Gram acima yokmus!" },
+    { "text": "Bedava skoru teptim, faturasını ağır ödedim! 🤦‍♂️🎲", "roman": "Faturasini agir odedim!" },
+    { "text": "Ders oldu: rakip gördün mü asla affetmeyeceksin! 📝⚡", "roman": "Asla affetmeyeceksin!" },
+    { "text": "Küçük bir kaza oldu ama pes etmek yok! 💪😠", "roman": "Pes etmek yok!" },
+    { "text": "Sorun değil, iki kat hızla geri döneceğim! 🚀😤", "roman": "Iki kat hizla donecegim!" },
+    { "text": "Bu ceza hırsımı ikiye katladı şu an! 🔥😏", "roman": "Hirsimi ikiye katladi!" }
+  ],
+  "win": [
+    { "text": "GG gençler! Taç yine sahibinde kaldı! 👑🏆", "roman": "GG gencler!" },
+    { "text": "Başta demiştim, bugün bana rakip çıkmaz diye! 🔥🥇", "roman": "Bugun bana rakip cikmaz!" },
+    { "text": "Tertemiz galibiyet! Rövanş isteyen sıraya geçsin! 🎉🚀", "roman": "Tertemiz galibiyet!" },
+    { "text": "Hemen mi bitti? Biraz daha ısınıp gelin! 😏⭐", "roman": "Biraz daha isinip gelin!" },
+    { "text": "Baştan sona tam hakimiyet — şov yaptık! 💥👑", "roman": "Bastan sona hakimiyet!" },
+    { "text": "Oyun bitti beyler, güzel maçtı teşekkürler! 😎🏆", "roman": "Guzel macti tesekkurler!" },
+    { "text": "Hem zar hem zeka kusursuz çalıştı bugün! ⚡🔥", "roman": "Hem zar hem zeka!" },
+    { "text": "Bum! Kupa bizim müzede — rövanş var mı?! 🎯👑", "roman": "Rovans var mi?!" },
+    { "text": "Terlemeden aldık maçı, tertemiz iş! 🥇✨", "roman": "Terlemeden aldik!" },
+    { "text": "Işıkları kapatın, kral masadan kalkıyor! 🏆😎", "male": "Işıkları kapatın, kral masadan kalkıyor! 🏆😎", "female": "Işıkları kapatın, kraliçe masadan kalkıyor! 🏆😎", "roman": "Kral/Kralice masadan kalkiyor!" }
+  ],
+  "loss": [
+    { "text": "GG kanka, eline sağlık süper oynadın! 👏🤝", "roman": "GG kanka, super oynadin!" },
+    { "text": "Son metrelerde zar sattı beni, şaka gibi! 💔🎲", "roman": "Zar satti beni!" },
+    { "text": "Tebrikler ama hemen bir rövanş patlatalım! 😤⚔️", "roman": "Hemen rovans patlatalim!" },
+    { "text": "Tam acemi şansıydı bu, çok güvenme kendine! 😏🔥", "roman": "Tam acemi sansiydi!" },
+    { "text": "Saygı duydum, o geri dönüş cidden efsaneydi! ✨👏", "roman": "Geri donus efsaneydi!" },
+    { "text": "Kupayı sıcak tut, bir dahaki elde almaya geliyorum! 🏆🚀", "roman": "Almaya geliyorum!" },
+    { "text": "İnanamıyorum tek bir zar yüzünden kaçtı maç! 😩⚡", "roman": "Tek zar yuzunden kacti!" },
+    { "text": "Kalp krizi geçirten efsane bir maçtı! 🤝🎉", "roman": "Efsane bir macti!" },
+    { "text": "Canın sağ olsun, arada krallar da yenilir! 🌟🎲", "roman": "Arada krallar da yenilir!" },
+    { "text": "Tadını çıkar şampiyon, sıradaki el benim! 😜👏", "roman": "Siradaki el benim!" }
+  ],
+  "banter": [
+    { "text": "Bu lobi tam kaos, ortam efsane sarıyor! 🔥🎲", "roman": "Ortam efsane sariyor!" },
+    { "text": "Ne çok düşündün ya, at artık şu zarı! 😏⏳", "roman": "At artik su zari!" },
+    { "text": "Tek bir hata yaparsan seni doğru eve postalarım! ⚠️💥", "roman": "Seni eve postalarim!" },
+    { "text": "Birinci kaçmadan hemen önünü kesmemiz lazım! 👀🎯", "roman": "Onunu kesmemiz lazim!" },
+    { "text": "Masada gerilim tavan, her şey olabilir şu an! ⚡👑", "roman": "Gerilim tavan!" },
+    { "text": "Dikkatli yürü, gözüm senin taşın üstünde! 😤🔥", "roman": "Gozum tasinin ustunde!" },
+    { "text": "Bu kadar hesap yapma, zar bildiğini okur! 🌀✨", "roman": "Zar bildigini okur!" },
+    { "text": "Seri oynayın gençler, tempo düşmesin! 🚀🎲", "roman": "Seri oynayin gencler!" },
+    { "text": "Yürekliysen güvenli kareden çık da görelim! 😎⚔️", "roman": "Guvenli kareden cik!" },
+    { "text": "Lideri devirmek için kim kısa süreli ittifak kuruyor? 🤝🎯", "roman": "Kim ittifak kuruyor?" }
+  ]
+}

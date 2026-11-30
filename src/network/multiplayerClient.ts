@@ -224,7 +224,7 @@ class MultiplayerClient {
     sock.on('ludo:reaction', (payload: { seatIndex: number; emoji: string }) => {
       const st = useGameStore.getState();
       if (st.prefs.mutedSeats.includes(payload.seatIndex)) return;
-      st.sceneHandlers.spawnReaction?.(payload.seatIndex, payload.emoji);
+      st.recordLocalReaction(payload.seatIndex, payload.emoji);
       sfx.play('notification', 0.35);
     });
 

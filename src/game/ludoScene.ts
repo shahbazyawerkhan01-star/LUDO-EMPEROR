@@ -12,12 +12,15 @@ import {
 import {
   drawAnimalGroundAura,
   drawCharacterToken,
+  drawMarvelHeroGroundAura,
   getTokenLocomotionMode,
   isAnimalCharacter,
+  isMarvelHeroCharacter,
   resolveCharacterGender,
   resolveCharacterId,
   type CharacterArchetypeId,
   type CharacterCelebrationKind,
+  type MarvelHeroArchetypeId,
 } from './characterTokens';
 import {
   createEnvironmentFloorTexture,
@@ -38,6 +41,7 @@ import {
   BOARD_CONFIG,
   BOARD_THEMES,
   canMovePawn,
+  CENTER_HOME_POS,
   DEFAULT_ENVIRONMENT_ID,
   getLegalMoves,
   getPawnPath,
@@ -69,6 +73,8 @@ export interface SceneCallbacks {
   onBaseTap: (playerIdx: number) => void;
   onDiceTap: () => void;
   onNameplatesChange?: (plates: NameplateScreenPos[]) => void;
+  onWinAnimationComplete?: () => void;
+  onTokenHomeCelebration?: (seatIdx: number, kind: CharacterCelebrationKind) => void;
 }
 
 export interface SceneSnapshot {
@@ -91,6 +97,8 @@ export interface SceneSnapshot {
   rotateBoard: boolean;
   cameraTilt: number;
   gameStarted: boolean;
+  matchOver?: boolean;
+  winner?: number | null;
   mySeat: number | null;
   isOnline: boolean;
 }
@@ -139,6 +147,46 @@ interface SmokeParticle {
   color: number;
 }
 
+interface PixiFireworkSpark {
+  x: number;
+  y: number;
+  prevX: number;
+  prevY: number;
+  vx: number;
+  vy: number;
+  color: number;
+  size: number;
+  age: number;
+  maxAge: number;
+  gravity: number;
+  drag: number;
+  twinkle: boolean;
+  confetti: boolean;
+  rot: number;
+  spin: number;
+}
+
+interface PixiFireworkRing {
+  x: number;
+  y: number;
+  radius: number;
+  maxRadius: number;
+  color: number;
+  age: number;
+  maxAge: number;
+}
+
+interface PendingFireworkBurst {
+  triggerAtMs: number;
+  x: number;
+  y: number;
+  color: number;
+  count: number;
+  ringRadius: number;
+  scale: number;
+  playSound?: boolean;
+}
+
 interface Dice3DAnim {
   startX: number;
   startY: number;
@@ -175,6 +223,10 @@ interface FloatingReaction {
 
 interface SpeechBubble {
   node: Container;
+  tailDown: Graphics;
+  tailUp: Graphics;
+  halfW: number;
+  halfH: number;
   playerIdx: number;
   age: number;
   maxAge: number;
@@ -542,9 +594,16 @@ export class LudoScene {
   private boardDieShadows: [Graphics, Graphics] = [new Graphics(), new Graphics()];
   private boardDieNodes: [Graphics, Graphics] = [new Graphics(), new Graphics()];
   private fxLayer = new Container();
+  private fireworkGfx = new Graphics();
 
   private animPawns: AnimPawn[][] = [];
   private smokeParticles: SmokeParticle[] = [];
+  private fireworkSparks: PixiFireworkSpark[] = [];
+  private fireworkRings: PixiFireworkRing[] = [];
+  private pendingFireworkBursts: PendingFireworkBurst[] = [];
+  private lastWinnerTriggered: number | null = null;
+  private winAnimationPending = false;
+  private winAnimationStartMs = 0;
   private lastPawnTap: { pIdx: number; iIdx: number; atMs: number } | null = null;
   private pendingTapTimer: ReturnType<typeof setTimeout> | null = null;
   private pawnTextures: Array<Texture | null> = [null, null, null, null, null];
@@ -730,6 +789,10 @@ export class LudoScene {
     this.boardDiceLayer.addChild(this.boardDieNodes[1]);
     this.boardRoot.addChild(this.boardDiceLayer);
 
+    this.fxLayer.eventMode = 'none';
+    this.fxLayer.interactiveChildren = false;
+    this.fireworkGfx.eventMode = 'none';
+    this.fxLayer.addChild(this.fireworkGfx);
     this.app.stage.addChild(this.fxLayer);
 
     this.createPawnNodes();
@@ -909,6 +972,11 @@ export class LudoScene {
     const prevSnap = this.snapshot;
     const prevRolling = prevSnap?.isRolling ?? false;
 
+    const inferredWinner =
+      typeof next.winner === 'number'
+        ? next.winner
+        : next.pawns.findIndex((row) => row.length === 4 && row.every((p) => p.status === 'finished'));
+
     if (prevSnap && prevSnap.gameStarted && next.gameStarted) {
       const nowMs = Date.now();
       let anyCaptured = false;
@@ -922,6 +990,7 @@ export class LudoScene {
         }
       }
 
+      let homeCelebrationSeat: number | null = null;
       for (let pIdx = 0; pIdx < 5; pIdx++) {
         for (let iIdx = 0; iIdx < 4; iIdx++) {
           const oldP = prevSnap.pawns[pIdx]?.[iIdx];
@@ -935,14 +1004,21 @@ export class LudoScene {
             ap.flightFromPos = ap.displayPos;
             ap.flightFromX = ap.renderX;
             ap.flightFromY = ap.renderY;
-            if (anyCaptured && pIdx === prevSnap.currentPlayer) {
-              ap.celebrateKind = 'capture';
-              ap.celebrateDuration = 1050;
-              ap.celebrateUntil = nowMs + 1050;
-            } else if (oldP.pos < 68 && newP.pos === 68) {
+            const enteredCenterHome =
+              oldP.status !== 'finished' &&
+              (newP.status === 'finished' || newP.pos >= CENTER_HOME_POS);
+            if (enteredCenterHome) {
               ap.celebrateKind = 'center_home';
               ap.celebrateDuration = 1200;
               ap.celebrateUntil = nowMs + 1200;
+              this.triggerPawnHomeFirework(pIdx, iIdx);
+              if (inferredWinner < 0) {
+                homeCelebrationSeat = pIdx;
+              }
+            } else if (anyCaptured && pIdx === prevSnap.currentPlayer) {
+              ap.celebrateKind = 'capture';
+              ap.celebrateDuration = 1050;
+              ap.celebrateUntil = nowMs + 1050;
             } else if (oldP.pos < 63 && newP.pos >= 63) {
               ap.celebrateKind = 'home_stretch';
               ap.celebrateDuration = 900;
@@ -951,6 +1027,17 @@ export class LudoScene {
           }
         }
       }
+      if (homeCelebrationSeat !== null && !this.paused) {
+        this.callbacks.onTokenHomeCelebration?.(homeCelebrationSeat, 'center_home');
+      }
+    }
+
+    if (next.gameStarted && inferredWinner >= 0 && this.lastWinnerTriggered !== inferredWinner) {
+      this.lastWinnerTriggered = inferredWinner;
+      if (!this.paused) {
+        sfx.playVictoryCelebration();
+      }
+      this.triggerVictoryFireworks(inferredWinner);
     }
 
     this.snapshot = next;
@@ -969,6 +1056,8 @@ export class LudoScene {
       if (matchReset) {
         this.smokeParticles.length = 0;
         this.smokeGfx.clear();
+        this.clearFireworks();
+        this.lastWinnerTriggered = null;
         for (const row of this.animPawns) {
           for (const ap of row) {
             ap.turboSkidActive = false;
@@ -1080,6 +1169,45 @@ export class LudoScene {
     }
   }
 
+  private getNameplateScreenInfo(playerIdx: number): { x: number; y: number; h: number } {
+    const meta = this.plateMetas.find((m) => m.seatIdx === playerIdx);
+    if (meta) {
+      const rotRad = (this.rotationOffsetDeg * Math.PI) / 180;
+      const cosR = Math.cos(rotRad);
+      const sinR = Math.sin(rotRad);
+      const cosPitch = Math.cos(this.getPitchRad());
+      const bx = meta.baseCenter.x + meta.plateX * Math.cos(meta.totalRot);
+      const by = meta.baseCenter.y + meta.plateX * Math.sin(meta.totalRot);
+      const wx = bx * cosR - by * sinR;
+      const wy = bx * sinR + by * cosR;
+      const center = this.worldToScreen(wx, wy, 0);
+      const plateH = meta.plateH * this.boardAnchor.scale * center.persp * (0.85 + 0.15 * cosPitch);
+      return { x: center.x, y: center.y, h: plateH };
+    }
+    const base = this.getCenterOfBase(playerIdx);
+    const center = this.worldToScreen(base.x, base.y);
+    return { x: center.x, y: center.y, h: 28 };
+  }
+
+  private getSpeechBubblePlacement(
+    playerIdx: number,
+    halfW: number,
+    halfH: number,
+  ): { x: number; y: number; isLandscape: boolean } {
+    const isLandscape = this.logicalW >= this.logicalH;
+    const plate = this.getNameplateScreenInfo(playerIdx);
+    const gap = 14;
+    const padX = halfW + 14;
+    const x = Math.max(padX, Math.min(this.logicalW - padX, plate.x));
+    const rawY = isLandscape
+      ? plate.y - plate.h / 2 - halfH - gap
+      : plate.y + plate.h / 2 + halfH + gap;
+    const minY = isLandscape ? halfH + 56 : halfH + 100;
+    const maxY = isLandscape ? this.logicalH - halfH - 56 : this.logicalH - halfH - 125;
+    const y = Math.max(minY, Math.min(maxY, rawY));
+    return { x, y, isLandscape };
+  }
+
   public showSpeechBubble(playerIdx: number, text: string): void {
     if (!this.initialized || this.destroyed || !text) return;
     for (const old of this.speechBubbles.values()) {
@@ -1088,17 +1216,11 @@ export class LudoScene {
     }
     this.speechBubbles.clear();
 
-    const base = this.getCenterOfBase(playerIdx);
-    const center = this.worldToScreen(base.x, base.y);
-    const wScreen = this.logicalW;
-    const hScreen = this.logicalH;
     const speakerName = stripSeatTag(this.snapshot?.players[playerIdx]?.name || `Player ${playerIdx + 1}`);
     const playerColorHex = this.getPlayerColorHex(playerIdx);
     const playerColorStr = this.getPlayerColorString(playerIdx);
 
     const wrap = new Container();
-    wrap.x = Math.max(132, Math.min(wScreen - 132, center.x));
-    wrap.y = Math.max(115, Math.min(hScreen - 130, center.y - 54));
 
     const header = new Text({
       text: `🗣️ ${speakerName}`,
@@ -1130,30 +1252,61 @@ export class LudoScene {
     const contentW = Math.max(header.width, label.width);
     const w = Math.min(246, Math.max(118, contentW + 26));
     const h = Math.max(52, header.height + label.height + 20);
+    const halfW = w / 2;
+    const halfH = h / 2;
 
-    header.y = -h / 2 + 7;
-    label.y = -h / 2 + 7 + header.height + 3;
+    header.y = -halfH + 7;
+    label.y = -halfH + 7 + header.height + 3;
 
-    // Crystal-clear reflective mirror-glass speech pane so board & tokens behind stay completely visible
+    // Sleek light-black smoked mirror-glass speech pane so text pops and tokens behind stay visible
     const bg = new Graphics();
-    bg.roundRect(-w / 2, -h / 2, w, h, 14)
-      .fill({ color: 0xffffff, alpha: 0.16 })
-      .stroke({ width: 2.5, color: playerColorHex, alpha: 0.92 });
-    // Inner silver mirror rim & subtle top glass sheen reflection
-    bg.roundRect(-w / 2 + 2, -h / 2 + 2, w - 4, h - 4, 12)
-      .stroke({ width: 1, color: 0xffffff, alpha: 0.65 });
-    bg.roundRect(-w / 2 + 4, -h / 2 + 3, w - 8, Math.max(10, h * 0.34), 10)
-      .fill({ color: 0xffffff, alpha: 0.14 });
-    // Small glass speech tail pointing down toward the player's base
-    bg.poly([-8, h / 2 - 1, 8, h / 2 - 1, 0, h / 2 + 10])
-      .fill({ color: 0xffffff, alpha: 0.22 })
-      .stroke({ width: 2, color: playerColorHex, alpha: 0.9 });
+    bg.roundRect(-halfW, -halfH, w, h, 14)
+      .fill({ color: 0x0b0f17, alpha: 0.56 })
+      .stroke({ width: 2.5, color: playerColorHex, alpha: 0.94 });
+    // Inner mirror bevel & upper glass sheen reflection
+    bg.roundRect(-halfW + 2, -halfH + 2, w - 4, h - 4, 12)
+      .stroke({ width: 1, color: 0xffffff, alpha: 0.34 });
+    bg.roundRect(-halfW + 4, -halfH + 3, w - 8, Math.max(10, h * 0.34), 10)
+      .fill({ color: 0xffffff, alpha: 0.12 });
+    bg.roundRect(-halfW + 8, halfH - 5, w - 16, 1.5, 1)
+      .fill({ color: 0xffffff, alpha: 0.16 });
+
+    // Downward tail (landscape: bubble sits above nameplate)
+    const tailDown = new Graphics();
+    tailDown
+      .poly([-8, halfH - 1, 8, halfH - 1, 0, halfH + 10])
+      .fill({ color: 0x0b0f17, alpha: 0.56 })
+      .stroke({ width: 2, color: playerColorHex, alpha: 0.92 });
+
+    // Upward tail (vertical/portrait: bubble sits below nameplate)
+    const tailUp = new Graphics();
+    tailUp
+      .poly([-8, -halfH + 1, 8, -halfH + 1, 0, -halfH - 10])
+      .fill({ color: 0x0b0f17, alpha: 0.56 })
+      .stroke({ width: 2, color: playerColorHex, alpha: 0.92 });
+
+    const placement = this.getSpeechBubblePlacement(playerIdx, halfW, halfH);
+    wrap.x = placement.x;
+    wrap.y = placement.y;
+    tailDown.visible = placement.isLandscape;
+    tailUp.visible = !placement.isLandscape;
 
     wrap.addChild(bg);
+    wrap.addChild(tailDown);
+    wrap.addChild(tailUp);
     wrap.addChild(header);
     wrap.addChild(label);
     this.fxLayer.addChild(wrap);
-    this.speechBubbles.set(playerIdx, { node: wrap, playerIdx, age: 0, maxAge: 260 });
+    this.speechBubbles.set(playerIdx, {
+      node: wrap,
+      tailDown,
+      tailUp,
+      halfW,
+      halfH,
+      playerIdx,
+      age: 0,
+      maxAge: 260,
+    });
   }
 
   private getDiceTargetAngles(val: number): { rx: number; ry: number } {
@@ -2010,6 +2163,12 @@ export class LudoScene {
       this.pausedAtMs = 0;
       if (deltaMs > 0) {
         if (this.flyStartMs > 0) this.flyStartMs += deltaMs;
+        if (this.winAnimationPending && this.winAnimationStartMs > 0) {
+          this.winAnimationStartMs += deltaMs;
+        }
+        for (const pending of this.pendingFireworkBursts) {
+          pending.triggerAtMs += deltaMs;
+        }
         for (const row of this.animPawns) {
           for (const ap of row) {
             if (ap.revUntil > 0) ap.revUntil += deltaMs;
@@ -2470,9 +2629,24 @@ export class LudoScene {
         ap.shadow.y = proj.y;
         ap.shadow.scale.set(bodyScale);
         ap.shadow.clear();
+        const isMarvelHero = isMarvelHeroCharacter(charId);
         if (isAnimal) {
           drawAnimalGroundAura(
             ap.shadow,
+            colorHex,
+            groundFlatten,
+            hopLiftScale,
+            ap.dirX,
+            ap.dirY,
+            isMovable && !isMovingNow,
+            nowMs,
+            pIdx,
+            iIdx,
+          );
+        } else if (isMarvelHero) {
+          drawMarvelHeroGroundAura(
+            ap.shadow,
+            charId as MarvelHeroArchetypeId,
             colorHex,
             groundFlatten,
             hopLiftScale,
@@ -2502,8 +2676,20 @@ export class LudoScene {
         ap.ring.clear();
         if (isMovable) {
           const basePulse = (ss * 0.58 + Math.sin(nowMs / 200) * 5) * 0.85;
-          const pulseR = isAnimal ? Math.max(21.5, basePulse) : basePulse;
-          ap.ring.ellipse(0, 0, pulseR, pulseR * 0.85).stroke({ width: 3.2, color: 0xffffff });
+          const pulseR = charId ? Math.max(21.5, basePulse) : basePulse;
+          const ringColor = charId ? colorHex : 0xffffff;
+          if (charId) {
+            const glowPulse = 0.72 + 0.28 * Math.sin(nowMs / 200);
+            ap.ring
+              .ellipse(0, 0, pulseR * 1.12, pulseR * 0.85 * 1.12)
+              .fill({ color: colorHex, alpha: 0.22 * glowPulse });
+            ap.ring
+              .ellipse(0, 0, pulseR * 1.04, pulseR * 0.85 * 1.04)
+              .stroke({ width: 5.5, color: colorHex, alpha: 0.34 * glowPulse });
+          }
+          ap.ring
+            .ellipse(0, 0, pulseR, pulseR * 0.85)
+            .stroke({ width: 3.2, color: ringColor, alpha: 0.96 });
         }
 
         if (charId) {
@@ -2603,6 +2789,7 @@ export class LudoScene {
     }
 
     this.updateAndDrawSmoke(delta);
+    this.updateAndDrawFireworks(delta);
 
     drawOrder.sort((a, b) => (a.projY !== b.projY ? a.projY - b.projY : b.pos - a.pos));
     drawOrder.forEach((item, idx) => {
@@ -2626,10 +2813,11 @@ export class LudoScene {
     }
 
     this.speechBubbles.forEach((b, key) => {
-      const base = this.getCenterOfBase(b.playerIdx);
-      const center = this.worldToScreen(base.x, base.y);
-      b.node.x = Math.max(132, Math.min(this.logicalW - 132, center.x));
-      b.node.y = Math.max(115, Math.min(this.logicalH - 130, center.y - 54));
+      const placement = this.getSpeechBubblePlacement(b.playerIdx, b.halfW, b.halfH);
+      b.node.x = placement.x;
+      b.node.y = placement.y;
+      b.tailDown.visible = placement.isLandscape;
+      b.tailUp.visible = !placement.isLandscape;
       b.age += delta;
       if (b.age > b.maxAge - 30) {
         b.node.alpha = Math.max(0, (b.maxAge - b.age) / 30);
@@ -2703,11 +2891,244 @@ export class LudoScene {
     }
   }
 
+  private clearFireworks(): void {
+    this.fireworkSparks.length = 0;
+    this.fireworkRings.length = 0;
+    this.pendingFireworkBursts.length = 0;
+    this.winAnimationPending = false;
+    this.winAnimationStartMs = 0;
+    this.fireworkGfx.clear();
+  }
+
+  private getSeatColorHex(seatIdx: number): number {
+    const raw = getPlayerColor(seatIdx).replace('#', '').trim();
+    const parsed = parseInt(raw, 16);
+    return Number.isNaN(parsed) ? 0xf1c40f : parsed;
+  }
+
+  public triggerPawnHomeFirework(playerIdx: number, pawnIdx: number): void {
+    if (!this.initialized || this.destroyed) return;
+    const path = getPawnPath(playerIdx);
+    const homeSpace = path[CENTER_HOME_POS] ?? path[path.length - 1];
+    const local = homeSpace ? this.getSpaceOrHomeCoords(homeSpace, playerIdx, pawnIdx) : { x: 0, y: 0 };
+    const screen = this.worldToScreen(local.x, local.y, 18);
+    const seatColor = this.getSeatColorHex(playerIdx);
+    const now = Date.now();
+
+    // Burst right as the pawn arrives inside its Center Home triangle + a trailing gold sparkle
+    this.pendingFireworkBursts.push(
+      {
+        triggerAtMs: now + 180,
+        x: screen.x,
+        y: screen.y,
+        color: seatColor,
+        count: 42,
+        ringRadius: 56,
+        scale: 0.9,
+      },
+      {
+        triggerAtMs: now + 380,
+        x: screen.x + (Math.random() - 0.5) * 26,
+        y: screen.y - 14,
+        color: 0xf1c40f,
+        count: 28,
+        ringRadius: 42,
+        scale: 0.72,
+      },
+    );
+  }
+
+  public triggerVictoryFireworks(winnerIdx: number): void {
+    if (!this.initialized || this.destroyed) return;
+    const seatColor = this.getSeatColorHex(winnerIdx);
+    const hub = this.worldToScreen(0, 0, 26);
+    const baseWorld = this.getCenterOfBase(winnerIdx);
+    const baseScreen = this.worldToScreen(baseWorld.x, baseWorld.y, 24);
+    const now = Date.now();
+    this.winAnimationPending = true;
+    this.winAnimationStartMs = now;
+
+    const salvoPalette = [seatColor, 0xf1c40f, 0x00d4ff, 0x2ecc71, 0xff4757, 0xc084fc];
+    const salvoPoints: Array<{ x: number; y: number; delay: number; color: number; count: number; scale: number }> = [
+      { x: hub.x, y: hub.y, delay: 0, color: seatColor, count: 68, scale: 1.25 },
+      { x: baseScreen.x, y: baseScreen.y, delay: 160, color: 0xf1c40f, count: 58, scale: 1.15 },
+      { x: this.logicalW * 0.25, y: this.logicalH * 0.28, delay: 320, color: salvoPalette[2], count: 52, scale: 1.05 },
+      { x: this.logicalW * 0.75, y: this.logicalH * 0.28, delay: 500, color: seatColor, count: 52, scale: 1.05 },
+      { x: this.logicalW * 0.5, y: this.logicalH * 0.2, delay: 740, color: salvoPalette[3], count: 62, scale: 1.2 },
+      { x: baseScreen.x + (Math.random() - 0.5) * 50, y: baseScreen.y - 24, delay: 980, color: salvoPalette[4], count: 54, scale: 1.1 },
+      { x: hub.x + (Math.random() - 0.5) * 60, y: hub.y - 28, delay: 1260, color: salvoPalette[5], count: 64, scale: 1.2 },
+      { x: this.logicalW * 0.36, y: this.logicalH * 0.34, delay: 1540, color: 0xf1c40f, count: 50, scale: 1.05 },
+      { x: this.logicalW * 0.64, y: this.logicalH * 0.34, delay: 1780, color: seatColor, count: 56, scale: 1.15 },
+    ];
+
+    for (const pt of salvoPoints) {
+      if (pt.delay === 0) {
+        this.spawnFireworkBurst(pt.x, pt.y, pt.color, pt.count, 88 * pt.scale, pt.scale, false);
+      } else {
+        this.pendingFireworkBursts.push({
+          triggerAtMs: now + pt.delay,
+          x: pt.x,
+          y: pt.y,
+          color: pt.color,
+          count: pt.count,
+          ringRadius: 82 * pt.scale,
+          scale: pt.scale,
+          playSound: true,
+        });
+      }
+    }
+  }
+
+  private spawnFireworkBurst(
+    x: number,
+    y: number,
+    primaryColor: number,
+    count = 44,
+    ringRadius = 64,
+    scale = 1,
+    playSound = false,
+  ): void {
+    if (playSound && !this.paused && !this.destroyed) {
+      sfx.playFireworkBurst(scale);
+    }
+    const accentColors = [primaryColor, 0xf1c40f, 0xffffff, 0x00d4ff, 0xff9f43];
+    this.fireworkRings.push({
+      x,
+      y,
+      radius: 4,
+      maxRadius: ringRadius,
+      color: primaryColor,
+      age: 0,
+      maxAge: 26,
+    });
+
+    for (let i = 0; i < count; i++) {
+      if (this.fireworkSparks.length >= 420) {
+        this.fireworkSparks.shift();
+      }
+      const isConfetti = i % 4 === 0;
+      const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.28;
+      const speed = (isConfetti ? 1.8 + Math.random() * 4.2 : 2.6 + Math.random() * 5.6) * scale;
+      const color = i % 3 === 0 ? primaryColor : accentColors[i % accentColors.length];
+      this.fireworkSparks.push({
+        x,
+        y,
+        prevX: x,
+        prevY: y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - (isConfetti ? 1.1 : 0.6),
+        color,
+        size: isConfetti ? 3.2 + Math.random() * 2.2 : 1.7 + Math.random() * 1.8,
+        age: 0,
+        maxAge: isConfetti ? 48 + Math.random() * 26 : 30 + Math.random() * 22,
+        gravity: isConfetti ? 0.085 : 0.125,
+        drag: isConfetti ? 0.945 : 0.955,
+        twinkle: Math.random() < 0.5,
+        confetti: isConfetti,
+        rot: Math.random() * Math.PI * 2,
+        spin: (Math.random() - 0.5) * 0.28,
+      });
+    }
+  }
+
+  private updateAndDrawFireworks(delta: number): void {
+    const now = Date.now();
+    for (let i = this.pendingFireworkBursts.length - 1; i >= 0; i--) {
+      const pending = this.pendingFireworkBursts[i];
+      if (now >= pending.triggerAtMs) {
+        this.pendingFireworkBursts.splice(i, 1);
+        this.spawnFireworkBurst(
+          pending.x,
+          pending.y,
+          pending.color,
+          pending.count,
+          pending.ringRadius,
+          pending.scale,
+          !!pending.playSound,
+        );
+      }
+    }
+
+    this.fireworkGfx.clear();
+
+    for (let i = this.fireworkRings.length - 1; i >= 0; i--) {
+      const ring = this.fireworkRings[i];
+      ring.age += delta;
+      if (ring.age >= ring.maxAge) {
+        this.fireworkRings.splice(i, 1);
+        continue;
+      }
+      const p = ring.age / ring.maxAge;
+      const r = ring.radius + (ring.maxRadius - ring.radius) * (1 - Math.pow(1 - p, 2));
+      const a = 0.72 * (1 - p);
+      if (a > 0.02) {
+        this.fireworkGfx.circle(ring.x, ring.y, r).stroke({ width: 2.4 * (1 - p * 0.6), color: ring.color, alpha: a });
+      }
+    }
+
+    for (let i = this.fireworkSparks.length - 1; i >= 0; i--) {
+      const sp = this.fireworkSparks[i];
+      sp.age += delta;
+      if (sp.age >= sp.maxAge) {
+        this.fireworkSparks.splice(i, 1);
+        continue;
+      }
+      sp.prevX = sp.x;
+      sp.prevY = sp.y;
+      const damp = Math.pow(sp.drag, delta);
+      sp.vx *= damp;
+      sp.vy = sp.vy * damp + sp.gravity * delta;
+      sp.x += sp.vx * delta;
+      sp.y += sp.vy * delta;
+      sp.rot += sp.spin * delta;
+
+      const life = sp.age / sp.maxAge;
+      const twinkleMul = sp.twinkle ? 0.6 + 0.4 * Math.abs(Math.sin(sp.age * 0.55)) : 1;
+      const alpha = Math.max(0, (1 - life * life) * twinkleMul);
+      if (alpha <= 0.02) continue;
+
+      if (sp.confetti) {
+        const w = sp.size * (0.45 + 0.55 * Math.abs(Math.cos(sp.rot)));
+        const h = sp.size * 0.65;
+        const c = Math.cos(sp.rot);
+        const s = Math.sin(sp.rot);
+        const pts = [
+          sp.x + (-w * c - -h * s),
+          sp.y + (-w * s + -h * c),
+          sp.x + (w * c - -h * s),
+          sp.y + (w * s + -h * c),
+          sp.x + (w * c - h * s),
+          sp.y + (w * s + h * c),
+          sp.x + (-w * c - h * s),
+          sp.y + (-w * s + h * c),
+        ];
+        this.fireworkGfx.poly(pts).fill({ color: sp.color, alpha });
+      } else {
+        this.fireworkGfx
+          .moveTo(sp.prevX, sp.prevY)
+          .lineTo(sp.x, sp.y)
+          .stroke({ width: Math.max(1.2, sp.size * 0.85), color: sp.color, alpha: alpha * 0.85 });
+        this.fireworkGfx.circle(sp.x, sp.y, sp.size * 0.65).fill({ color: 0xffffff, alpha: alpha * 0.9 });
+      }
+    }
+
+    if (
+      this.winAnimationPending &&
+      this.pendingFireworkBursts.length === 0 &&
+      (now - this.winAnimationStartMs >= 2600 ||
+        (now - this.winAnimationStartMs >= 2100 && this.fireworkSparks.length <= 12))
+    ) {
+      this.winAnimationPending = false;
+      this.callbacks.onWinAnimationComplete?.();
+    }
+  }
+
   public destroy(): void {
     this.destroyed = true;
     this.clearPendingTap();
     this.smokeParticles.length = 0;
     this.smokeGfx.clear();
+    this.clearFireworks();
     if (this.floorTexture) {
       this.floorTexture.destroy(true);
       this.floorTexture = null;

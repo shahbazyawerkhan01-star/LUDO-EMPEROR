@@ -26,8 +26,19 @@ export type CaptureWarningMode = 'first3' | 'always' | 'off';
 
 export type TokenStyleId =
   | 'default'
+  | 'hero_mix'
   | 'squad_mix'
   | 'animal_mix'
+  | 'hero_iron'
+  | 'hero_cap'
+  | 'hero_thor'
+  | 'hero_hulk'
+  | 'hero_spidey'
+  | 'hero_panther'
+  | 'hero_widow'
+  | 'hero_strange'
+  | 'hero_scarlet'
+  | 'hero_wolverine'
   | 'belly_dancer'
   | 'sprinter_man'
   | 'model_runway'
@@ -53,8 +64,19 @@ export type TokenGenderMode = 'auto' | 'girl' | 'boy';
 
 const VALID_TOKEN_STYLES = new Set<string>([
   'default',
+  'hero_mix',
   'squad_mix',
   'animal_mix',
+  'hero_iron',
+  'hero_cap',
+  'hero_thor',
+  'hero_hulk',
+  'hero_spidey',
+  'hero_panther',
+  'hero_widow',
+  'hero_strange',
+  'hero_scarlet',
+  'hero_wolverine',
   'belly_dancer',
   'sprinter_man',
   'model_runway',

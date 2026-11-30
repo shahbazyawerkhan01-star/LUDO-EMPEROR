@@ -3,6 +3,7 @@ import { getPlayerColor, stripSeatTag } from '../game/rules';
 import { multiplayerClient } from '../network/multiplayerClient';
 import { preloadInterstitialAd, showInterstitialAd } from '../sdk/adService';
 import { useGameStore } from '../state/store';
+import { formatOrdinalPosition, PostGameSummary } from './PostGameSummary';
 
 interface FireworksCanvasProps {
   accentHex: string;
@@ -417,13 +418,6 @@ const FireworksCanvas: React.FC<FireworksCanvasProps> = ({ accentHex }) => {
   );
 };
 
-function formatOrdinalPosition(rank: number): string {
-  if (rank === 1) return '1st Place';
-  if (rank === 2) return '2nd Place';
-  if (rank === 3) return '3rd Place';
-  return `${rank}th Place`;
-}
-
 export const VictoryCelebrationModal: React.FC = () => {
   const {
     winner,
@@ -433,6 +427,9 @@ export const VictoryCelebrationModal: React.FC = () => {
     isTournament,
     isOnline,
     mySeat,
+    winAnimationCompleted,
+    matchDurationSec,
+    setWinAnimationCompleted,
     startLocalMatch,
     exitMatchToMenu,
   } = useGameStore();
@@ -455,13 +452,22 @@ export const VictoryCelebrationModal: React.FC = () => {
   const myRanking =
     focusSeat !== null ? rankings.find((r) => r.seat === focusSeat) || null : null;
 
-  const podiumFirst = rankings.find((r) => r.rank === 1) || rankings[0] || null;
-  const podiumSecond = rankings.find((r) => r.rank === 2) || rankings[1] || null;
-  const podiumThird = rankings.find((r) => r.rank === 3) || rankings[2] || null;
-
   useEffect(() => {
     void preloadInterstitialAd('replay_restart');
   }, []);
+
+  // Guarantee summary reveal after the ~2.6s PixiJS win celebration completes
+  useEffect(() => {
+    if (winAnimationCompleted) return;
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const delayMs = reducedMotion ? 250 : 3200;
+    const timer = window.setTimeout(() => {
+      setWinAnimationCompleted(true);
+    }, delayMs);
+    return () => window.clearTimeout(timer);
+  }, [winAnimationCompleted, setWinAnimationCompleted]);
 
   const handlePlayAgain = () => {
     void showInterstitialAd({
@@ -480,6 +486,8 @@ export const VictoryCelebrationModal: React.FC = () => {
     }
   };
 
+  const showSummaryCard = winAnimationCompleted && !fireworksOnly;
+
   return (
     <div
       id="victory-celebration-overlay"
@@ -488,35 +496,64 @@ export const VictoryCelebrationModal: React.FC = () => {
         inset: 0,
         zIndex: 4000,
         display: 'flex',
-        alignItems: fireworksOnly ? 'flex-end' : 'center',
+        alignItems: showSummaryCard ? 'center' : 'flex-end',
         justifyContent: 'center',
-        background: fireworksOnly ? 'rgba(4, 6, 14, 0.28)' : 'rgba(4, 6, 14, 0.62)',
-        backdropFilter: fireworksOnly ? 'none' : 'blur(4px)',
+        background: showSummaryCard ? 'rgba(4, 6, 14, 0.64)' : 'rgba(4, 6, 14, 0.14)',
+        backdropFilter: showSummaryCard ? 'blur(4px)' : 'none',
         padding: '16px',
-        transition: 'background 0.25s ease',
+        transition: 'background 0.3s ease',
       }}
     >
       <FireworksCanvas accentHex={winnerColor} />
 
       <div
-        className="pointer-events-none absolute top-3 right-3 z-[2] rounded-full border border-[#f1c40f]/40 bg-black/55 px-3 py-1 font-display text-[11px] font-bold text-[#f1c40f]"
+        className="pointer-events-none absolute top-3 right-3 z-[2] rounded-lg border border-[#f1c40f]/40 bg-black/55 px-3 py-1 font-display text-[11px] font-bold text-[#f1c40f]"
       >
         🎆 Tap sky for extra fireworks
       </div>
 
-      {fireworksOnly ? (
+      {!winAnimationCompleted ? (
         <div
-          className="relative z-[3] mb-3 flex w-full max-w-[560px] flex-wrap items-center justify-between gap-2 rounded-2xl border-2 border-[#f1c40f]/80 bg-black/80 px-4 py-3 shadow-2xl backdrop-blur-md"
+          className="relative z-[3] mb-3 flex w-full max-w-[540px] flex-wrap items-center justify-between gap-3 rounded-xl border border-[#f1c40f]/75 bg-black/78 px-4 py-3 shadow-2xl backdrop-blur-md"
         >
           <div className="flex items-center gap-2.5">
-            <span className="text-2xl">🏆</span>
+            <span className="text-2xl" aria-hidden="true">
+              🏆
+            </span>
+            <div>
+              <div className="font-display text-sm font-bold text-[#f1c40f]">
+                {winner !== null ? `${winnerName} Wins!` : 'Match Finished!'}
+              </div>
+              <div className="text-[11px] font-medium text-white/75">
+                Celebrating victory — preparing post-game leaderboard...
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setWinAnimationCompleted(true)}
+            className="cursor-pointer rounded-lg border border-[#f1c40f]/60 bg-[#f1c40f]/20 px-3 py-1.5 font-display text-xs font-bold text-[#f1c40f] transition-colors hover:bg-[#f1c40f]/30"
+          >
+            View Summary
+          </button>
+        </div>
+      ) : fireworksOnly ? (
+        <div
+          className="relative z-[3] mb-3 flex w-full max-w-[560px] flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-[#f1c40f]/80 bg-black/80 px-4 py-3 shadow-2xl backdrop-blur-md"
+        >
+          <div className="flex items-center gap-2.5">
+            <span className="text-2xl" aria-hidden="true">
+              🏆
+            </span>
             <div>
               <div className="font-display text-sm font-bold text-[#f1c40f]">
                 {winnerName} — #1 Champion
               </div>
               {myRanking && (
-                <div className="text-[11px] font-semibold text-white/80">
-                  Your Position: #{myRanking.rank} ({formatOrdinalPosition(myRanking.rank)} • {myRanking.percentage}%)
+                <div className="text-[11px] font-semibold text-white/80 tabular-nums">
+                  Your Position: #{myRanking.rank} ({formatOrdinalPosition(myRanking.rank)} ·{' '}
+                  {myRanking.percentage}%)
                 </div>
               )}
             </div>
@@ -528,14 +565,14 @@ export const VictoryCelebrationModal: React.FC = () => {
               onClick={() => setFireworksOnly(false)}
               className="cursor-pointer rounded-xl border border-[#f1c40f]/60 bg-[#f1c40f]/20 px-3 py-2 font-display text-xs font-bold text-[#f1c40f] hover:bg-[#f1c40f]/30"
             >
-              📊 Rankings
+              Summary
             </button>
             <button
               type="button"
               onClick={handleMainMenu}
               className="cursor-pointer rounded-xl border border-white/25 bg-white/10 px-3 py-2 font-display text-xs font-bold text-white"
             >
-              MENU
+              Main Menu
             </button>
             {!isOnline && (
               <button
@@ -543,232 +580,27 @@ export const VictoryCelebrationModal: React.FC = () => {
                 onClick={handlePlayAgain}
                 className="cursor-pointer rounded-xl bg-[#27ae60] px-3 py-2 font-display text-xs font-bold text-white"
               >
-                PLAY AGAIN
+                Play Again
               </button>
             )}
           </div>
         </div>
       ) : (
-        <div
-          className="royal-modal-card modal-scroll relative z-[3] w-full max-w-[520px] max-h-[92%] space-y-3 overflow-y-auto"
-          style={{
-            background: 'rgba(8, 10, 18, 0.84)',
-            boxShadow: `0 22px 60px rgba(0, 0, 0, 0.88), 0 0 36px ${winnerColor}44`,
-          }}
-        >
-          {/* Champion Spotlight Header */}
-          <div className="text-center">
-            <div className="inline-flex items-center justify-center rounded-full border-2 border-[#f1c40f]/75 bg-[#f1c40f]/15 px-3 py-1 text-3xl shadow-lg">
-              👑 🏆 🎆
-            </div>
-            <h2 className="royal-modal-title mt-1.5 text-2xl leading-tight">
-              {winner !== null ? `${winnerName} WINS!` : 'MATCH FINISHED!'}
-            </h2>
-            <p className="mt-0.5 text-xs text-white/75">
-              1st Place Champion — Final Standings &amp; Positions
-            </p>
-
-            {myRanking && (
-              <div
-                className="mt-2 inline-flex items-center gap-2 rounded-full border px-3.5 py-1 font-display text-xs font-bold"
-                style={{
-                  borderColor: myRanking.rank === 1 ? '#f1c40f' : 'rgba(0, 212, 255, 0.6)',
-                  background:
-                    myRanking.rank === 1 ? 'rgba(241, 196, 15, 0.2)' : 'rgba(0, 212, 255, 0.14)',
-                  color: myRanking.rank === 1 ? '#f1c40f' : '#9beeff',
-                }}
-              >
-                <span>{myRanking.badge || `#${myRanking.rank}`}</span>
-                <span>
-                  Your Position: #{myRanking.rank} ({formatOrdinalPosition(myRanking.rank)} •{' '}
-                  {myRanking.percentage}%)
-                </span>
-              </div>
-            )}
-          </div>
-
-          {/* Top-3 Podium Strip */}
-          {podiumFirst && podiumSecond && podiumThird && (
-            <div className="grid grid-cols-3 items-end gap-2 pt-1">
-              {/* 2nd Place */}
-              <div className="rounded-xl border border-slate-300/35 bg-white/8 px-2 py-2 text-center">
-                <div className="text-lg leading-none">🥈</div>
-                <div className="mt-1 flex items-center justify-center gap-1">
-                  <span
-                    className="h-2.5 w-2.5 shrink-0 rounded-full"
-                    style={{ backgroundColor: getPlayerColor(podiumSecond.seat, isTournament) }}
-                  />
-                  <span className="truncate font-display text-xs font-bold text-white">
-                    {stripSeatTag(podiumSecond.name)}
-                  </span>
-                </div>
-                <div className="mt-0.5 text-[11px] font-bold text-slate-200">
-                  2nd • {podiumSecond.percentage}%
-                </div>
-              </div>
-
-              {/* 1st Place Champion */}
-              <div
-                className="rounded-xl border-2 border-[#f1c40f] px-2 py-3 text-center shadow-lg"
-                style={{
-                  background: `linear-gradient(180deg, rgba(241, 196, 15, 0.22), rgba(241, 196, 15, 0.08))`,
-                }}
-              >
-                <div className="text-2xl leading-none">🥇</div>
-                <div className="mt-1 flex items-center justify-center gap-1">
-                  <span
-                    className="h-3 w-3 shrink-0 rounded-full ring-1 ring-white/70"
-                    style={{ backgroundColor: getPlayerColor(podiumFirst.seat, isTournament) }}
-                  />
-                  <span className="truncate font-display text-sm font-bold text-[#f1c40f]">
-                    {stripSeatTag(podiumFirst.name)}
-                  </span>
-                </div>
-                <div className="mt-0.5 text-[11px] font-extrabold text-white">
-                  1st • {podiumFirst.percentage}%
-                </div>
-              </div>
-
-              {/* 3rd Place */}
-              <div className="rounded-xl border border-amber-600/45 bg-white/8 px-2 py-1.5 text-center">
-                <div className="text-lg leading-none">🥉</div>
-                <div className="mt-1 flex items-center justify-center gap-1">
-                  <span
-                    className="h-2.5 w-2.5 shrink-0 rounded-full"
-                    style={{ backgroundColor: getPlayerColor(podiumThird.seat, isTournament) }}
-                  />
-                  <span className="truncate font-display text-xs font-bold text-white">
-                    {stripSeatTag(podiumThird.name)}
-                  </span>
-                </div>
-                <div className="mt-0.5 text-[11px] font-bold text-amber-300">
-                  3rd • {podiumThird.percentage}%
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Complete 1st-5th Ranking & Position Table */}
-          <div className="space-y-1.5">
-            {rankings.map((r) => {
-              const seatColor = getPlayerColor(r.seat, isTournament);
-              const isChamp = r.rank === 1;
-              const isMe = focusSeat !== null && focusSeat === r.seat;
-              const isAiSeat = !!players[r.seat]?.isAI;
-
-              return (
-                <div
-                  key={r.seat}
-                  className="rounded-xl border px-3 py-2 text-xs transition-colors"
-                  style={{
-                    borderColor: isChamp
-                      ? 'rgba(241, 196, 15, 0.85)'
-                      : isMe
-                        ? 'rgba(0, 212, 255, 0.7)'
-                        : 'rgba(255, 255, 255, 0.14)',
-                    background: isChamp
-                      ? 'rgba(241, 196, 15, 0.14)'
-                      : isMe
-                        ? 'rgba(0, 212, 255, 0.1)'
-                        : 'rgba(255, 255, 255, 0.05)',
-                  }}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex min-w-0 items-center gap-2">
-                      <span
-                        className="inline-flex h-6 min-w-[38px] shrink-0 items-center justify-center rounded-lg px-1.5 font-display text-xs font-bold"
-                        style={{
-                          background: isChamp
-                            ? 'rgba(241, 196, 15, 0.25)'
-                            : 'rgba(255, 255, 255, 0.1)',
-                          color: isChamp ? '#f1c40f' : '#ffffff',
-                        }}
-                      >
-                        {r.badge ? `${r.badge} #${r.rank}` : `#${r.rank}`}
-                      </span>
-                      <span
-                        className="h-3 w-3 shrink-0 rounded-full ring-1 ring-white/50"
-                        style={{ backgroundColor: seatColor }}
-                      />
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <span className="truncate font-display text-sm font-bold text-white">
-                            {stripSeatTag(r.name)}
-                          </span>
-                          {isMe && (
-                            <span className="rounded bg-[#00d4ff]/25 px-1.5 py-0.5 text-[10px] font-bold text-[#9beeff]">
-                              YOU
-                            </span>
-                          )}
-                          {isAiSeat && (
-                            <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-semibold text-white/65">
-                              AI
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[10px] font-semibold text-white/60">
-                          Position: {r.label}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex shrink-0 items-center gap-2.5 text-white/85 tabular-nums">
-                      <span title="Captures made">⚔️ {r.captures_made}</span>
-                      <span title="Times captured">💀 {r.times_captured}</span>
-                      <span title="Penalties">⚠️ {r.penalties}</span>
-                      <span className="min-w-[34px] text-right font-extrabold text-[#f1c40f]">
-                        {r.percentage}%
-                      </span>
-                      {isTournament && (
-                        <span className="font-bold text-[#2ecc71]">
-                          ${winStats.balances[r.name] ?? winStats.balances[stripSeatTag(r.name)] ?? 5}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Position Progress Bar */}
-                  <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
-                    <div
-                      className="h-full rounded-full transition-all duration-500"
-                      style={{
-                        width: `${Math.max(3, Math.min(100, r.percentage))}%`,
-                        backgroundColor: seatColor,
-                      }}
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Action Bar */}
-          <div className="flex flex-wrap gap-2 pt-1">
-            <button
-              type="button"
-              onClick={() => setFireworksOnly(true)}
-              className="cursor-pointer rounded-xl border border-[#f1c40f]/55 bg-[#f1c40f]/15 px-3 py-2.5 font-display text-xs font-bold text-[#f1c40f] hover:bg-[#f1c40f]/25"
-            >
-              🎆 Watch Fireworks
-            </button>
-            <button
-              type="button"
-              onClick={handleMainMenu}
-              className="flex-1 cursor-pointer rounded-xl border border-white/25 bg-white/10 py-2.5 font-display text-sm font-bold text-white hover:bg-white/20"
-            >
-              MAIN MENU
-            </button>
-            {!isOnline && (
-              <button
-                type="button"
-                onClick={handlePlayAgain}
-                className="flex-1 cursor-pointer rounded-xl bg-[#27ae60] py-2.5 font-display text-sm font-bold text-white hover:bg-[#2ecc71]"
-              >
-                PLAY AGAIN
-              </button>
-            )}
-          </div>
-        </div>
+        <PostGameSummary
+          winner={winner}
+          winnerName={winnerName}
+          winnerColor={winnerColor}
+          rankings={rankings}
+          players={players}
+          winStats={winStats}
+          isTournament={isTournament}
+          isOnline={isOnline}
+          focusSeat={focusSeat}
+          matchDurationSec={matchDurationSec}
+          onWatchFireworks={() => setFireworksOnly(true)}
+          onMainMenu={handleMainMenu}
+          onPlayAgain={handlePlayAgain}
+        />
       )}
     </div>
   );

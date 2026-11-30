@@ -9,25 +9,29 @@ import {
   checkCompulsoryCapturePenalties,
   cloneDefaultPlayers,
   COLORED_PATH_START_POS,
+  createEmptyGrudges,
   createInitialPawns,
   createInitialPlayerStats,
+  decrementSeatGrudge,
   evaluateCaptureObligation,
   evaluateRivalryState,
   executePawnMove,
-  getMatchLeader,
   getPawnPath,
   getPlayerRankings,
   isLoneTokenOnTrack,
   pickBestAIMove,
+  recordCaptureGrudge,
   rollDicePair,
   shouldPromptGulChoice,
   type CaptureCandidate,
   type ExtraTurnReason,
+  type GrudgeEntry,
   type PawnState,
   type PlayerStats,
   type RankingEntry,
   type RngFn,
 } from '../src/game/rules';
+import { AI_EVENT_LINE_COUNT, pickRivalryCalloutIndex } from '../src/game/banter';
 import {
   getOrCreatePlayerWallet,
   recordMatchEnd,
@@ -128,8 +132,8 @@ export interface LudoRoom {
   turnPassTimer: ReturnType<typeof setTimeout> | null;
   lastRoutineDialogueAt: number;
   lastDialogueLineIdx: Map<string, number>;
-  grudges: Record<number, { attackerIdx: number; turnsLeft: number }>;
-  dethroneAlertedSeat: number | null;
+  grudges: (GrudgeEntry | null)[];
+  dethroneAlertedLeaders: Set<number>;
 }
 
 export interface RoomManagerOptions {
@@ -145,7 +149,7 @@ const MAX_LUDO_ROOMS = 250;
 const DEFAULT_DISCONNECT_GRACE_MS = 15_000;
 const ACTION_ID_TTL_MS = 120_000;
 const MIN_SOCKET_ACTION_GAP_MS = 120;
-const AI_DIALOGUE_LINE_COUNT = 5;
+const AI_DIALOGUE_LINE_COUNT = AI_EVENT_LINE_COUNT;
 const MAX_PUBLIC_VOICE_BYTES = 80_000;
 const MAX_WHISPER_VOICE_BYTES = 60_000;
 
@@ -519,7 +523,7 @@ export class RoomManager {
         if (am.currentPlayer !== expectedSeat || !am.hasRolled) return;
         const { move } = pickBestAIMove(am.pawns, expectedSeat, am.movesAvailable, am.dice, {
           personality: activeRoom.seats[expectedSeat]?.personality,
-          grudgeTargetIdx: activeRoom.grudges[expectedSeat]?.attackerIdx ?? null,
+          grudgeTargetIdx: activeRoom.grudges[expectedSeat]?.targetIdx ?? null,
         });
         if (!move) {
           this.advanceTurn(activeRoom);
@@ -541,7 +545,7 @@ export class RoomManager {
       if (m.currentPlayer !== expectedSeatIdx || !m.hasRolled || !m.turnAutoPlay) return;
       const { move } = pickBestAIMove(m.pawns, expectedSeatIdx, m.movesAvailable, m.dice, {
         personality: activeRoom.seats[expectedSeatIdx]?.personality,
-        grudgeTargetIdx: activeRoom.grudges[expectedSeatIdx]?.attackerIdx ?? null,
+        grudgeTargetIdx: activeRoom.grudges[expectedSeatIdx]?.targetIdx ?? null,
       });
       if (!move) {
         this.advanceTurn(activeRoom);
@@ -752,11 +756,6 @@ export class RoomManager {
 
     const startPos = currPawn.pos;
     const preRivalry = evaluateRivalryState(m.pawns, -1);
-    const preTargetLeader =
-      preRivalry.leaderIdx !== -1 && preRivalry.leaderIdx !== seatIdx
-        ? preRivalry.leaderIdx
-        : getMatchLeader(m.pawns, seatIdx).leaderIdx;
-    const preGrudgeTarget = room.grudges[seatIdx]?.attackerIdx ?? -1;
 
     const outcome = executePawnMove(
       m.pawns,
@@ -792,41 +791,32 @@ export class RoomManager {
       const victimSeat = room.seats[victimSeatIdx];
       const victimName = victimSeat?.name || 'Rival';
 
-      room.grudges[victimSeatIdx] = { attackerIdx: seatIdx, turnsLeft: 6 };
-      const hitGrudge = outcome.capturedVictims.some((v) => v.playerIdx === preGrudgeTarget);
-      if (hitGrudge) {
-        delete room.grudges[seatIdx];
-      }
-
+      const grudgeRes = recordCaptureGrudge(room.grudges, seatIdx, victimSeatIdx);
       const hitLeader =
-        preTargetLeader !== -1 &&
-        preRivalry.leaderPct >= 30 &&
-        outcome.capturedVictims.some((v) => v.playerIdx === preTargetLeader);
+        preRivalry.leaderIdx !== -1 &&
+        (preRivalry.tier === 'dethrone' || preRivalry.leaderPct >= 20) &&
+        outcome.capturedVictims.some((v) => v.playerIdx === preRivalry.leaderIdx);
 
       if (hitLeader) {
-        const leaderName = room.seats[preTargetLeader]?.name || victimName;
+        const leaderSeatIdx = preRivalry.leaderIdx;
+        const leaderName = room.seats[leaderSeatIdx]?.name || victimName;
         m.lastEventText = `🎯 ${seat?.name || 'Player'} dethroned leader ${leaderName}! Bonus Roll!`;
-        const cheerActor =
-          seat?.isAI || seat?.tempBotTakeover
-            ? seatIdx
-            : Object.values(room.seats).find((s) => s && (s.isAI || s.tempBotTakeover) && s.seatIndex !== preTargetLeader)?.seatIndex ?? -1;
-        if (cheerActor !== -1) {
-          this.io.to(`ludo:${room.code}`).emit('ludo:rivalry_event', {
-            kind: 'leader_hit',
-            actorSeat: cheerActor,
-            targetSeat: preTargetLeader,
-            leaderPct: preRivalry.leaderPct,
-            seedIdx: Math.floor(this.rng() * 10),
-          });
-        }
+        this.io.to(`ludo:${room.code}`).emit('ludo:rivalry_event', {
+          kind: 'leader_hit',
+          actorSeat: seatIdx,
+          targetSeat: leaderSeatIdx,
+          leaderPct: preRivalry.leaderPct,
+          seedIdx: pickRivalryCalloutIndex(seat?.personality || 'Rival', 'leader_hit'),
+        });
       } else {
         m.lastEventText = `⚔️ ${seat?.name || 'Player'} captured ${victimName}! Bonus Roll!`;
-        if (hitGrudge && (seat?.isAI || seat?.tempBotTakeover)) {
+        if (grudgeRes.revengeHit) {
           this.io.to(`ludo:${room.code}`).emit('ludo:rivalry_event', {
             kind: 'grudge_hit',
             actorSeat: seatIdx,
-            targetSeat: preGrudgeTarget,
-            seedIdx: Math.floor(this.rng() * 10),
+            targetSeat: victimSeatIdx,
+            leaderPct: preRivalry.leaderPct,
+            seedIdx: pickRivalryCalloutIndex(seat?.personality || 'Rival', 'grudge_hit'),
           });
         } else if (seat?.isAI || seat?.tempBotTakeover) {
           this.emitAiDialogue(room, seatIdx, 'capture');
@@ -842,9 +832,9 @@ export class RoomManager {
       !outcome.wonMatch &&
       postRivalry.tier === 'dethrone' &&
       postRivalry.leaderIdx !== -1 &&
-      room.dethroneAlertedSeat !== postRivalry.leaderIdx
+      !room.dethroneAlertedLeaders.has(postRivalry.leaderIdx)
     ) {
-      room.dethroneAlertedSeat = postRivalry.leaderIdx;
+      room.dethroneAlertedLeaders.add(postRivalry.leaderIdx);
       const herald = Object.values(room.seats).find(
         (s) => s && (s.isAI || s.tempBotTakeover) && s.seatIndex !== postRivalry.leaderIdx,
       );
@@ -854,7 +844,7 @@ export class RoomManager {
           actorSeat: herald.seatIndex,
           targetSeat: postRivalry.leaderIdx,
           leaderPct: postRivalry.leaderPct,
-          seedIdx: Math.floor(this.rng() * 10),
+          seedIdx: pickRivalryCalloutIndex(herald.personality || 'Strategist', 'dethrone_alert'),
         });
       }
     }
@@ -995,17 +985,13 @@ export class RoomManager {
     if (!m || room.matchEnded) return;
     this.clearRoomTimers(room);
 
+    const endingSeat = m.currentPlayer;
     const keepSame = m.extraTurnEarned;
     if (!keepSame) {
       m.currentPlayer = (m.currentPlayer + 1) % 5;
     }
 
-    for (const key of Object.keys(room.grudges)) {
-      const seatKey = Number(key);
-      const g = room.grudges[seatKey];
-      if (!g || g.turnsLeft <= 1) delete room.grudges[seatKey];
-      else g.turnsLeft -= 1;
-    }
+    decrementSeatGrudge(room.grudges, endingSeat);
 
     m.hasRolled = false;
     m.movesAvailable = [];
@@ -1232,8 +1218,8 @@ export class RoomManager {
           turnPassTimer: null,
           lastRoutineDialogueAt: 0,
           lastDialogueLineIdx: new Map(),
-          grudges: {},
-          dethroneAlertedSeat: null,
+          grudges: createEmptyGrudges(),
+          dethroneAlertedLeaders: new Set<number>(),
           voiceParticipants: new Map(),
           seats: {
             0: {
@@ -1624,8 +1610,8 @@ export class RoomManager {
 
       room.started = true;
       room.matchEnded = false;
-      room.grudges = {};
-      room.dethroneAlertedSeat = null;
+      room.grudges = createEmptyGrudges();
+      room.dethroneAlertedLeaders = new Set<number>();
       room.startedAt = Date.now();
       room.lastActivity = Date.now();
       const firstPlayerIdx = room.hostSeatIndex;

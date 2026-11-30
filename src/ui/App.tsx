@@ -61,6 +61,8 @@ export const App: React.FC = () => {
   const gameStarted = useGameStore((s) => s.gameStarted);
   const mySeat = useGameStore((s) => s.mySeat);
   const isOnline = useGameStore((s) => s.isOnline);
+  const matchOver = useGameStore((s) => s.matchOver);
+  const winner = useGameStore((s) => s.winner);
   const isPaused = useGameStore((s) => s.isPaused);
   const adOverlayOpen = useGameStore((s) => s.adOverlayOpen);
   const activeModal = useGameStore((s) => s.activeModal);
@@ -309,6 +311,9 @@ export const App: React.FC = () => {
       onNameplatesChange: (plates) => {
         setNameplates(plates);
       },
+      onWinAnimationComplete: () => {
+        useGameStore.getState().setWinAnimationCompleted(true);
+      },
     });
 
     sceneRef.current = scene;
@@ -340,6 +345,8 @@ export const App: React.FC = () => {
         gameStarted: st.gameStarted,
         mySeat: st.mySeat,
         isOnline: st.isOnline,
+        matchOver: st.matchOver,
+        winner: st.winner,
       });
       scene.resize(layoutRef.current.logicalW, layoutRef.current.logicalH);
     });
@@ -377,6 +384,8 @@ export const App: React.FC = () => {
       gameStarted,
       mySeat,
       isOnline,
+      matchOver,
+      winner,
     });
     sceneRef.current.resize(layoutMetrics.logicalW, layoutMetrics.logicalH);
   }, [
@@ -394,6 +403,8 @@ export const App: React.FC = () => {
     gameStarted,
     mySeat,
     isOnline,
+    matchOver,
+    winner,
     layoutMetrics.logicalW,
     layoutMetrics.logicalH,
   ]);

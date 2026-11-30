@@ -1,1 +1,146 @@
-{"turn":["Hahaha! Schaut her und staunt, jetzt kommt echte Magie! 😂✨","Aus dem Weg! Jetzt bin ich dran und niemand ist sicher! 😡🔥","Mein Zug! Jetzt brauche ich eine hohe Zahl für die Führung! 🎉🚀","Hier kommt mein genialer Spielzug! Haltet euch fest! 😏🎲","Das Schicksal liegt in den Würfeln! Mal sehen, was passiert! ⚡🎲"],"roll":["Hahaha! Komm zur Sechs, mein lieber Würfel, ich brauche dich! 😂🎲","Wenn jetzt keine Sechs kommt, raste ich komplett aus! 😡💥","Die Würfel rollen! Ich wünsche mir eine riesige Zahl! 🎉✨","Passt genau auf diesen Wurf auf! Ihr werdet staunen! 😏🔥","Ein entscheidender Wurf! Das könnte alles auf den Kopf stellen! ⚡🎲"],"lucky_roll":["Hahaha! Doppel-Sechs! Unaufhaltsames Glück! 😂💥","Bumm! Doppel-Sechs! Macht euch auf totale Zerstörung gefasst! 😡⚔️","Jawohl! Eine Sechs auf dem Brett und noch ein Zug für mich! 🎉🔥","Lasst die Neider reden, die Würfel lieben nur Gewinner! 😏🚀","Königlicher Wurf! Zahlen, die einer Krone würdig sind! 👑⚡"],"capture":["Hahaha! Deine Figur geht schnurstracks nach Hause! Tschüss! 😂👋","Du hast es gewagt, mir im Weg zu stehen? Bezahle den Preis! K.O.! 😡💥","Ziel anvisiert und eliminiert! Zurück zur Basis mit dir! 🎉🔥","Nichts Persönliches, das ist das Gesetz von Ludo! 😏🎯","Rumms! Figur vom Brett gefegt! Geh leise weinen! ⚡💀"],"captured":["Och nee! Wer greift mich denn so hinterhältig an! 😂💔","Wie kannst du es wagen, meine Figur zu schlagen! Du wirst büßen! 😡🔥","Meine Rache wird grausam sein, merke dir meine Worte! ⚔️👿","Genieße deinen kurzen Triumph! Mein Gegenschlag kommt bald! 😏🚀","Das darf doch nicht wahr sein! Direkt vor dem Zielhaus! 😭⚡"],"lucky7":["Hahaha! Die Siebener-Regel hat mich gerettet! Unglaublich! 😂🎲","Dachtet ihr, ich sitze fest? Glückszahl Sieben schlägt zurück! 😡⚡","Magie der Glücklichen Sieben! Doppel-Sechs aus dem Nichts! 🎉✨","Gegen mein Schicksal kommt niemand an! Sieben siegt immer! 😏🔥","Riesiger Knalleffekt! Die Sieben dreht das gesamte Spiel! 💥🚀"],"home_stretch":["Hahaha! Seht euch meinen roten Teppich zum Sieg an! Bahn frei! 😂🚀","Wagt es nicht, meiner Figur hier zu nahe zu kommen! Zurück! 😡🔥","Zielgerade! Nur noch wenige Zentimeter bis zum glorreichen Sieg! 🏁✨","Ihr seid alle so weit hinten! Wir sehen uns auf dem Podest! 😏👑","Das Herz pocht wie verrückt! Nur noch eine Zahl zum Triumph! 💓🎲"],"pawn_home":["Hahaha! Figur sicher im Heimathafen! Fass das mal an! 😂💪","Jawoll! Eine Figur im Kasten, jetzt hole ich den Gesamtsieg! 😡🔥","Sicher im Ziel! Eine weitere Figur glücklich zu Hause! 🎉🏠","Präzision wie ein Uhrwerk! Einzug wie ein echter Kaiser! 😏👑","Große Erleichterung! Der Meistertitel ist greifbar nah! ✨🎯"],"win":["Hahaha! Ich bin der unangefochtene Ludo-Imperator! Verbeugt euch! 😂🎉","Ich habe euch gewarnt, niemand kann mir das Wasser reichen! 🔥🥇","Die Champions feiern! Die goldene Krone gehört mir! 👑🏆","Schon verloren? Ihr solltet für das nächste Mal fleißig üben! 😏🚀","Historische Meisterklasse! Totale Herrschaft auf dem Spielfeld! 💥⭐"],"loss":["Hahaha! Gut gespielt! Auch Kaiser müssen mal Urlaub machen! 😂🎲","Genießt euren Sieg vorerst! Die Revanche wird gnadenlos! 😡⚔️","Was für ein packendes Match! Herzlichen Glückwunsch an den Sieger! 👏🤝","Reines Anfängerglück! Lasst uns sofort noch eine Runde spielen! 😏🔥","Die Würfel haben mich am Ende im Stich gelassen! Ein Riesenspiel! 💔⚡"],"banter":["Ich liebe dieses Chaos, aber seien wir ehrlich: Ich habe die Kontrolle! 😂🎲","Spielt vorsichtig! Ein einziger Fehler und ihr seid draußen! 😡🔥","Ludo Dethroned Energie! Die Spannung ist elektrisierend! 🚀👑","Warum dauert das so lange? Würfelt endlich mal! 😏⏳","Die Spannung steigt ins Unermessliche! Jeder kann noch siegen! ⚡✨"]}
+{
+  "turn": [
+    { "text": "So Leute, schaut zu wie man hier richtig abliefert! 🔥🎲", "roman": "Schaut zu wie man abliefert!" },
+    { "text": "Platz da, Main-Character-Energie ist aktiviert! ⚡✨", "roman": "Platz da!" },
+    { "text": "Voller Fokus — ich dreh das Brett jetzt komplett um! 😎🎯", "roman": "Voller Fokus!" },
+    { "text": "Mein Zug, Digga — niemand ist hier noch sicher! 🚀🔥", "roman": "Mein Zug, Digga!" },
+    { "text": "Null Stress, pure Aura. Gönnt euch diesen Move! 😏🎲", "roman": "Null Stress, pure Aura!" },
+    { "text": "Macht euch bereit, gleich gibt's eine Lehrstunde! 👑✨", "roman": "Gleich gibt's eine Lehrstunde!" },
+    { "text": "Heute läuft's einfach wild bei mir — passt auf! 💥⚡", "roman": "Heute laeuft's wild!" },
+    { "text": "Nicht blinzeln, dieser Zug geht direkt in die Highlights! 👀🔥", "roman": "Nicht blinzeln!" },
+    { "text": "Gute Vibes only — mal schauen was der Würfel sagt! ✨🎲", "roman": "Gute Vibes only!" },
+    { "text": "Endlich dran, jetzt wird hier aufgeräumt! 😜🚀", "roman": "Jetzt wird aufgeraeumt!" }
+  ],
+  "roll": [
+    { "text": "Bitte Würfel, gönn mir jetzt einfach eine Sechs! 🙏🎲", "roman": "Goenn mir eine Sechs!" },
+    { "text": "Wenn da jetzt 'ne Eins kommt, rast ich komplett aus! 😭💥", "roman": "Rast ich komplett aus!" },
+    { "text": "Los geht's — bitte eine richtig fette Zahl! ⚡✨", "roman": "Richtig fette Zahl!" },
+    { "text": "Drückt alle Daumen für 'ne Sechs, es wird ernst! 🔥🎲", "roman": "Drueckt alle Daumen!" },
+    { "text": "Aufgepasst bei dem Wurf — gleich tut's jemandem weh! 😏🎯", "roman": "Gleich tut's weh!" },
+    { "text": "Lass mich jetzt bloß nicht hängen, Würfel! 😬🎲", "roman": "Lass mich nicht haengen!" },
+    { "text": "Wurf mit maximalem Selbstvertrauen — ab dafür! 🚀🔥", "roman": "Ab dafuer!" },
+    { "text": "Eine Sechs und hier bricht komplette Panik aus! 🎯⚡", "roman": "Komplette Panik!" },
+    { "text": "Mal checken auf welcher Seite das Glück heute steht! ✨😎", "roman": "Mal checken!" },
+    { "text": "Doppelsechs wird jetzt herbeimanifestiert! 💥🎲", "roman": "Doppelsechs manifestiert!" }
+  ],
+  "lucky_roll": [
+    { "text": "Bruder, Doppelsechs?! Was ist das für ein krankes Glück! 🔥💥", "roman": "Bruder, Doppelsechs?!" },
+    { "text": "Wild! Die Würfel arbeiten heute offiziell für mich! 😎🚀", "roman": "Die Wuerfel arbeiten fuer mich!" },
+    { "text": "Bumm! Doppelsechs und noch ein Zug geschenkt! ⚔️🔥", "roman": "Noch ein Zug geschenkt!" },
+    { "text": "Zu einfach, wenn das Glück so drückt! 😏🎲", "roman": "Zu einfach!" },
+    { "text": "Zwei Sechsen am Stück?! Das ist ja fast schon illegal! ⚡👑", "roman": "Fast schon illegal!" },
+    { "text": "Gottmodus-Glück aktiv — versucht's erst gar nicht! 🎉🔥", "roman": "Gottmodus aktiv!" },
+    { "text": "Hater gucken gerade sprachlos auf den Bildschirm! 😜💥", "roman": "Hater sprachlos!" },
+    { "text": "Turbomodus an! Ich flieg hier einmal übers Feld! 🚀✨", "roman": "Turbomodus an!" },
+    { "text": "Absoluter Königswurf — genau nach Plan! 👑🎲", "roman": "Koenigswurf!" },
+    { "text": "Was für ein Dopamin-Kick, weiter geht's! 🔥😎", "roman": "Dopamin-Kick!" }
+  ],
+  "lucky7": [
+    { "text": "Die Glücks-7 hat mir gerade komplett den Hintern gerettet! 🙌🎲", "roman": "Gluecks-7 hat gerettet!" },
+    { "text": "Dachtet ihr ich sitz fest? Die 7 dreht alles! 🔥⚡", "roman": "Die 7 dreht alles!" },
+    { "text": "Regel der 7 regelt hart — Doppelsechs aus dem Nichts! ✨🚀", "roman": "Regel der 7 regelt!" },
+    { "text": "Comeback-Zeit! Die 7 macht mich wieder brandgefährlich! 😏💥", "roman": "Comeback-Zeit!" },
+    { "text": "Ehren-Zahl 7 lässt einen nie im Stich! 🎯🔥", "roman": "Ehren-Zahl 7!" },
+    { "text": "Null Panik Leute, die 7 liefert immer ab! 😎🎲", "roman": "Null Panik Leute!" },
+    { "text": "Notfallrettung geglückt! Jetzt wird abgerechnet! ⚡👑", "roman": "Jetzt wird abgerechnet!" },
+    { "text": "Was für ein Plot-Twist durch diese Sieben! 💥✨", "roman": "Plot-Twist!" },
+    { "text": "Ich hab wieder Flügel — zieht euch warm an! 🚀😤", "roman": "Zieht euch warm an!" },
+    { "text": "Wenn das Timing stimmt, zaubert sogar die 7! 🎲🔥", "roman": "Timing stimmt!" }
+  ],
+  "capture": [
+    { "text": "Ab zurück in die Lobby, Kumpel! Schöne Grüße! 💀👋", "roman": "Ab zurueck in die Lobby!" },
+    { "text": "Mitten auf der Straße gepennt — zurück an den Start! 📸💥", "roman": "Zurueck an den Start!" },
+    { "text": "Sorry Bro, aber die Figur hat förmlich darum gebettelt! 😏🎯", "roman": "Sorry Bro!" },
+    { "text": "Tschüssikowski! Wir sehen uns bei der nächsten Sechs! 👋😜", "roman": "Tschuessikowski!" },
+    { "text": "Sauberer Snipe! Direkt von der Karte gelöscht! 🎯😎", "roman": "Sauberer Snipe!" },
+    { "text": "Hier ist Parkverbot, Freundchen! Runter vom Feld! 🚫💥", "roman": "Parkverbot hier!" },
+    { "text": "Koffer packen, der Express nach Hause wartet! 🧳👋", "roman": "Koffer packen!" },
+    { "text": "Nichts Persönliches, Ludo kennt eben keine Gnade! 🔥🎯", "roman": "Nichts Persoenliches!" },
+    { "text": "Tja, falsche Zeit am falschen Ort! ⚡💀", "roman": "Falsche Zeit am falschen Ort!" },
+    { "text": "Reset-Knopf gedrückt! Wer ist als Nächstes dran?! 🚀😈", "roman": "Wer ist als Naechstes?!" }
+  ],
+  "captured": [
+    { "text": "Nee oder?! Wer spielt denn bitteschön so ehrenlos?! 😭💔", "roman": "Wer spielt so ehrenlos?!" },
+    { "text": "Direkt vor meiner Haustür?! Das tut richtig weh! 😡🔥", "roman": "Direkt vor der Haustuer!" },
+    { "text": "Alles klar, du stehst jetzt ganz oben auf meiner Liste! 📝⚔️", "roman": "Ganz oben auf meiner Liste!" },
+    { "text": "Freu dich ruhig noch, meine Rache wird bodenlos! 💥😠", "roman": "Rache wird bodenlos!" },
+    { "text": "Warum gehen alle auf mich als wär ich der Endboss?! 😩🎯", "roman": "Als waer ich Endboss!" },
+    { "text": "Autsch, der Treffer ging direkt ins Herz! 💔😫", "roman": "Ging direkt ins Herz!" },
+    { "text": "Bösewicht-Arc freigeschaltet — passt bloß auf! 👿🔥", "roman": "Boesewicht-Arc!" },
+    { "text": "Genieß den Moment, mein Konter kommt eiskalt! 😏🚀", "roman": "Konter kommt eiskalt!" },
+    { "text": "Egal, jetzt erst recht mit doppelter Wut! 🔥🦁", "roman": "Jetzt erst recht!" },
+    { "text": "Zähl deine Züge, das zahl ich dir doppelt heim! ⚡😤", "roman": "Zahl ich doppelt heim!" }
+  ],
+  "pawn_home": [
+    { "text": "Einer sicher im Ziel! Fasst den mal an! 🏠💪", "roman": "Einer sicher im Ziel!" },
+    { "text": "Eingetütet! Der Nächste bitte, jetzt wird gejagt! 🔥✨", "roman": "Eingetuetet!" },
+    { "text": "Sicher zu Hause angekommen — pure Entspannung! 🎉🏠", "roman": "Pure Entspannung!" },
+    { "text": "Zentimetergenau reingeglitten wie ein Profi! 😏👑", "roman": "Wie ein Profi!" },
+    { "text": "Null Gefahr mehr — diese Figur geht in Rente! 😎🎯", "roman": "Figur geht in Rente!" },
+    { "text": "Ich rieche den Pokal schon, nicht mehr weit! 🏆⚡", "roman": "Ich rieche den Pokal!" },
+    { "text": "Glatt wie Butter direkt ins Haus gerutscht! 🧈✨", "roman": "Glatt wie Butter!" },
+    { "text": "Jetzt gehen meine anderen Figuren nur noch auf Jagd! 🚀🔥", "roman": "Nur noch auf Jagd!" },
+    { "text": "Was für eine Erleichterung — Chance verpasst, Leute! 😜👑", "roman": "Chance verpasst!" },
+    { "text": "Noch ein Schritt dichter an der Krone! 💥✨", "roman": "Dichter an der Krone!" }
+  ],
+  "home_stretch": [
+    { "text": "Roter Teppich ausgerollt! Bahn frei machen! 🏁🚀", "roman": "Bahn frei machen!" },
+    { "text": "Kommt bloß nicht in meine Spur — letzte Warnung! 😡🔥", "roman": "Letzte Warnung!" },
+    { "text": "Millimeter vorm Sieg — bitte nicht verschreien! 🙏✨", "roman": "Millimeter vorm Sieg!" },
+    { "text": "Ihr seid meilenweit weg im Rückspiegel! 😏👑", "roman": "Meilenweit im Rueckspiegel!" },
+    { "text": "Puls auf zweihundert — nur noch diese eine Zahl! 💓🎲", "roman": "Puls auf zweihundert!" },
+    { "text": "Zielgerade brennt! Ich schmecke schon den Sieg! 🏆⚡", "roman": "Zielgerade brennt!" },
+    { "text": "Private Überholspur ohne Gegenverkehr — ciao! 🛣️👑", "roman": "Private Ueberholspur!" },
+    { "text": "Matchball Leute, ein exakter Wurf und Feierabend! 🎯✨", "roman": "Matchball Leute!" },
+    { "text": "Hier bremst mich heute niemand mehr aus! 😎🔥", "roman": "Niemand bremst mich!" },
+    { "text": "Luft anhalten, wir holen gleich den Titel! 💥🏁", "roman": "Wir holen den Titel!" }
+  ],
+  "penalty": [
+    { "text": "Autsch! Die Strafe fürs Schlagen-Vergessen tut weh! ⚠️😭", "roman": "Strafe tut weh!" },
+    { "text": "Capture verpennt und direkt kassiert vom Schiri! 😤💥", "roman": "Kassiert vom Schiri!" },
+    { "text": "Zurück zur Basis wegen Strafe?! Brutale Regel! 💔⚡", "roman": "Brutale Regel!" },
+    { "text": "Mein Fehler Leute, kurz gepennt — Fokus wieder an! 👀🔥", "roman": "Fokus wieder an!" },
+    { "text": "Diese Regel kennt echt null Erbarmen! 💀⚠️", "roman": "Null Erbarmen!" },
+    { "text": "Gratis-Kill liegen gelassen und voll bezahlt! 🤦‍♂️🎲", "roman": "Voll bezahlt!" },
+    { "text": "Merksatz ab sofort: immer gnadenlos schlagen! 📝⚡", "roman": "Immer gnadenlos schlagen!" },
+    { "text": "Kurzer Stolperer, aber aufgeben gibt's nicht! 💪😠", "roman": "Aufgeben gibt's nicht!" },
+    { "text": "Egal, das hol ich mit doppeltem Tempo wieder rein! 🚀😤", "roman": "Doppeltes Tempo!" },
+    { "text": "Die Strafe hat mich gerade erst richtig wachgemacht! 🔥😏", "roman": "Richtig wachgemacht!" }
+  ],
+  "win": [
+    { "text": "GG Leute! Die Krone bleibt schön auf meinem Kopf! 👑🏆", "roman": "GG Leute!" },
+    { "text": "Hab's euch vorher gesagt — heute war nichts zu holen! 🔥🥇", "roman": "Nichts zu holen!" },
+    { "text": "Sauberer Durchmarsch! Wer will die Revanche?! 🎉🚀", "roman": "Wer will Revanche?!" },
+    { "text": "Schon vorbei? Übt am besten noch 'ne Runde! 😏⭐", "roman": "Uebt noch 'ne Runde!" },
+    { "text": "Dominanz pur von Anfang bis Ende! 💥👑", "roman": "Dominanz pur!" },
+    { "text": "Deckel drauf, Feierabend! Danke fürs Mitspielen! 😎🏆", "roman": "Deckel drauf!" },
+    { "text": "Würfelglück und Taktik heute auf Maximum! ⚡🔥", "roman": "Auf Maximum!" },
+    { "text": "Bumm! Pokal eingepackt — wer traut sich nochmal?! 🎯👑", "roman": "Pokal eingepackt!" },
+    { "text": "Lockerer Sieg ohne auch nur ins Schwitzen zu kommen! 🥇✨", "roman": "Lockerer Sieg!" },
+    { "text": "Licht aus, der König macht jetzt Schluss! 🏆😎", "male": "Licht aus, der König macht jetzt Schluss! 🏆😎", "female": "Licht aus, die Königin macht jetzt Schluss! 🏆😎", "roman": "Der Koenig / Die Koenigin macht Schluss!" }
+  ],
+  "loss": [
+    { "text": "GG gut gespielt! Am Ende war's richtig knapp! 👏🤝", "roman": "GG gut gespielt!" },
+    { "text": "Die Würfel haben mich auf den letzten Metern verraten! 💔🎲", "roman": "Wuerfel haben mich verraten!" },
+    { "text": "Stark gemacht, aber sofort Revanche bitte! 😤⚔️", "roman": "Sofort Revanche bitte!" },
+    { "text": "Reines Anfängerglück — gewöhn dich bloß nicht dran! 😏🔥", "roman": "Reines Anfaengerglueck!" },
+    { "text": "Respekt, das Comeback war echt krank! ✨👏", "roman": "Comeback war krank!" },
+    { "text": "Halt den Pokal schon mal warm für die nächste Runde! 🏆🚀", "roman": "Fuer die naechste Runde!" },
+    { "text": "Nicht zu fassen, wegen einem einzigen Wurf verloren! 😩⚡", "roman": "Wegen einem Wurf verloren!" },
+    { "text": "Kompletter Nervenkitzel bis zur letzten Sekunde! 🤝🎉", "roman": "Kompletter Nervenkitzel!" },
+    { "text": "Passiert, selbst Legenden verlieren mal ein Spiel! 🌟🎲", "roman": "Selbst Legenden verlieren!" },
+    { "text": "Glückwunsch Champ, nächste Runde gehört aber mir! 😜👏", "roman": "Naechste Runde gehoert mir!" }
+  ],
+  "banter": [
+    { "text": "Komplettes Chaos in dieser Runde — ich lieb's! 🔥🎲", "roman": "Komplettes Chaos!" },
+    { "text": "Träum nicht so lange, wirf endlich den Würfel! 😏⏳", "roman": "Wirf endlich!" },
+    { "text": "Ein falscher Schritt und du fliegst direkt nach Hause! ⚠️💥", "roman": "Ein falscher Schritt!" },
+    { "text": "Wir müssen den Ersten stoppen bevor er abhaut! 👀🎯", "roman": "Den Ersten stoppen!" },
+    { "text": "Die Spannung knistert — hier kann noch jeder gewinnen! ⚡👑", "roman": "Die Spannung knistert!" },
+    { "text": "Lauf vorsichtig, ich hab dich längst im Visier! 😤🔥", "roman": "Ich hab dich im Visier!" },
+    { "text": "Zu viel Denken bringt nix, der Würfel entscheidet! 🌀✨", "roman": "Der Wuerfel entscheidet!" },
+    { "text": "Bisschen Tempo hier Leute, lasst die Würfel fliegen! 🚀🎲", "roman": "Bisschen Tempo!" },
+    { "text": "Trau dich doch aus dem sicheren Feld raus! 😎⚔️", "roman": "Trau dich raus!" },
+    { "text": "Wer macht kurz Team gegen den Spitzenreiter? 🤝🎯", "roman": "Team gegen den Spitzenreiter?" }
+  ]
+}

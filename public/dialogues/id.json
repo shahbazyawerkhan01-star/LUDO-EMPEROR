@@ -1,1 +1,146 @@
-{"turn":["Hahaha! Lihat dan pelajari kawan, keajaiban segera tiba! 😂✨","Minggir semuanya! Ini giliranku dan tak ada yang aman! 😡🔥","Giliranku tiba! Butuh angka besar untuk menguasai papan! 🎉🚀","Inilah langkah jituku! Bersiaplah terkejut! 😏🎲","Takdir ada di lemparan dadu! Mari kita lihat hasilnya! ⚡🎲"],"roll":["Hahaha! Keluarlah angka enam kesayanganku, aku butuh kamu! 😂🎲","Kalau tidak dapat angka enam sekarang, aku bisa mengamuk! 😡💥","Dadu menggelinding! Berdoa untuk angka yang fantastis! 🎉✨","Perhatikan lemparan ini baik-baik! Kalian belum siap! 😏🔥","Lemparan penentu! Ini bisa membalikkan keadaan seketika! ⚡🎲"],"lucky_roll":["Hahaha! Enam ganda! Keberuntungan mutlak tanpa tanding! 😂💥","Bum! Dobel enam! Bersiaplah menghadapi kehancuran total! 😡⚔️","Mantap! Angka enam di papan dan giliran ekstra untukku! 🎉🔥","Biar yang lain iri, dadu ini memang memihak sang juara! 😏🚀","Lemparan kerajaan! Angka yang sangat pantas untuk mahkota! 👑⚡"],"capture":["Hahaha! Kupulangkan pionmu langsung ke markas! Dadah! 😂👋","Berani menghalangi jalanku? Rasakan akibatnya sekarang! K.O.! 😡💥","Target terkunci dan tereliminasi! Balik ke kandang! 🎉🔥","Jangan baper ya, ini cuma strategi keras Ludo! Semoga beruntung nanti! 😏🎯","Gubrak! Pionmu ditendang keluar! Silakan menangis di pojokan! ⚡💀"],"captured":["Aduh parah banget! Siapa yang tega menabrak pionku begini! 😂💔","Beraninya kamu memakan pionku! Kamu akan membayar mahal! 😡🔥","Dendamku akan sangat kejam, ingat baik-baik kata-kataku! ⚔️👿","Nikmati selagi bisa! Serangan balikku akan sangat dahsyat! 😏🚀","Sial banget! Tepat di depan gerbang rumah kena makan! 😭⚡"],"lucky7":["Hahaha! Aturan Angka 7 menyelamatkanku! Enam ganda muncul! 😂🎲","Kira aku terjebak? Lucky Seven membalas dendam berlipat ganda! 😡⚡","Keajaiban Lucky Seven! Angka enam kembar turun dari langit! 🎉✨","Takdir tak bisa dilawan! Lucky Seven selalu berkuasa! 😏🔥","Ledakan besar! Lucky Seven memutarbalikkan permainan! 💥🚀"],"home_stretch":["Hahaha! Lihat karpet merahku menuju kemenangan! Beri jalan! 😂🚀","Jangan coba-coba menyentuh pionku di sini! Awas ya! 😡🔥","Garis akhir di depan mata! Kemenangan tinggal selangkah lagi! 🏁✨","Kalian tertinggal jauh sekali! Sampai jumpa di podium juara! 😏👑","Jantung berdebar kencang! Tinggal satu angka lagi untuk menang! 💓🎲"],"pawn_home":["Hahaha! Pion aman di dalam rumah! Coba kalau bisa disentuh! 😂💪","Satu pion terkunci aman, sekarang giliran menghabisi sisanya! 😡🔥","Aman sentosa di rumah! Satu pion lagi sukses masuk! 🎉🏠","Presisi luar biasa! Masuk dengan gaya seorang kaisar! 😏👑","Lega sekali rasanya! Gelar juara sudah semakin dekat! ✨🎯"],"win":["Hahaha! Akulah Kaisar Ludo yang sejati! Tunduklah kalian! 😂🎉","Sudah kubilang tak ada yang sanggup menandingi kekuatanku! Menang! 🔥🥇","Waktunya selebrasi juara! Mahkota emas ini milikku! 👑🏆","Sudah kalah ya? Coba latihan lagi untuk pertandingan berikutnya! 😏🚀","Kemenangan bersejarah! Penguasaan penuh di atas papan permainan! 💥⭐"],"loss":["Hahaha! Permainan hebat! Kaisar pun butuh waktu istirahat! 😂🎲","Nikmati kemenanganmu sekarang! Pertandingan ulang takkan mudah! 😡⚔️","Laga yang sangat seru dan berkesan! Selamat untuk pemenang! 👏🤝","Cuma keberuntungan pemula! Ayo main lagi kalau kalian berani! 😏🔥","Dadu mengecewakanku di saat terakhir! Pertarungan yang hebat! 💔⚡"],"banter":["Seru sekali keributan ini, tapi jujur saja akulah pemimpinnya! 😂🎲","Main yang hati-hati! Salah langkah sedikit langsung kutendang keluar! 😡🔥","Energi Ludo Dethroned membara! Suasana semakin tegang dan panas! 🚀👑","Kenapa lama sekali berpikirnya? Cepat lempar dadunya! 😏⏳","Ketegangan semakin memuncak! Siapa pun masih bisa menang! ⚡✨"]}
+{
+  "turn": [
+    { "text": "Gas terus guys, giliran gue bikin gebrakan nih! 🔥🎲", "roman": "Gas terus guys!" },
+    { "text": "Minggir dulu, mode karakter utama udah aktif! ⚡✨", "roman": "Mode karakter utama aktif!" },
+    { "text": "Fokus penuh — siapin mental buat gue acak-acak papan ini! 😎🎯", "roman": "Fokus penuh!" },
+    { "text": "Tahan napas bentar, gerakan ini bakal masuk highlight! 🚀🔥", "roman": "Bakal masuk highlight!" },
+    { "text": "Santai aja, aura menangnya udah kerasa banget! 😏🎲", "roman": "Aura menangnya kerasa!" },
+    { "text": "Waktunya gue nunjukin cara main yang bener! 👑✨", "roman": "Cara main yang bener!" },
+    { "text": "Jangan berkedip bro, bakal ada kejutan gila! 💥⚡", "roman": "Jangan berkedip bro!" },
+    { "text": "Vibe check dulu — lihat dadu mau ngasih apa! ✨🎲", "roman": "Vibe check dulu!" },
+    { "text": "Giliran gue akhirnya, nggak ada yang aman sekarang! 👀🔥", "roman": "Nggak ada yang aman!" },
+    { "text": "Siap-siap aja, papan ini bakal gue kuasai! 😜🚀", "roman": "Bakal gue kuasai!" }
+  ],
+  "roll": [
+    { "text": "Tolong dong dadu, kasih angka enam sekarang juga! 🙏🎲", "roman": "Kasih angka enam!" },
+    { "text": "Kalau keluar angka satu sekarang, gue beneran teriak! 😭💥", "roman": "Gue beneran teriak!" },
+    { "text": "Ayo meluncur — angka gede please biar makin seru! ⚡✨", "roman": "Angka gede please!" },
+    { "text": "Doain dapat enam guys, situasi lagi genting nih! 🔥🎲", "roman": "Doain dapat enam!" },
+    { "text": "Liat lemparan ini — bentar lagi ada yang kena mental! 😏🎯", "roman": "Ada yang kena mental!" },
+    { "text": "Jangan php dong dadu, lagi butuh banget nih! 😬🎲", "roman": "Jangan php dong dadu!" },
+    { "text": "Lempar penuh keyakinan — gas pol! 🚀🔥", "roman": "Gas pol!" },
+    { "text": "Dapet enam aja langsung panik satu room ini! 🎯⚡", "roman": "Panik satu room!" },
+    { "text": "Coba kita cek hoki hari ini lagi di pihak siapa! ✨😎", "roman": "Cek hoki hari ini!" },
+    { "text": "Manifesting dobel enam tanpa ragu! 💥🎲", "roman": "Manifesting dobel enam!" }
+  ],
+  "lucky_roll": [
+    { "text": "Gila sih, dobel enam?! Hoki apaan nih bro! 🔥💥", "roman": "Gila sih, dobel enam?!" },
+    { "text": "Mantap jiwa! Dadu hari ini resmi nurut sama gue! 😎🚀", "roman": "Dadu nurut sama gue!" },
+    { "text": "Bum! Dobel enam plus bonus giliran gratis! ⚔️🔥", "roman": "Bonus giliran gratis!" },
+    { "text": "Gampang banget kalau dadunya udah bersahabat gini! 😏🎲", "roman": "Gampang banget!" },
+    { "text": "Enam berturut-turut?! Bukan nge-cheat kan ini?! ⚡👑", "roman": "Bukan nge-cheat kan?!" },
+    { "text": "Hoki level dewa aktif — susah dikejar bos! 🎉🔥", "roman": "Hoki level dewa!" },
+    { "text": "Yang sirik cuma bisa melongo liat angka enam turun terus! 😜💥", "roman": "Cuma bisa melongo!" },
+    { "text": "Mode turbo nyala! Gue melesat duluan ya! 🚀✨", "roman": "Mode turbo nyala!" },
+    { "text": "Lemparan kelas sultan, rapi banget! 👑🎲", "roman": "Kelas sultan!" },
+    { "text": "Asli bikin senyum lebar, lanjut hajar terus! 🔥😎", "roman": "Lanjut hajar terus!" }
+  ],
+  "lucky7": [
+    { "text": "Angka 7 penyelamat hidup! Hampir aja tamat tadi! 🙌🎲", "roman": "Angka 7 penyelamat!" },
+    { "text": "Kira gue udah kejebak? Lucky 7 langsung balik keadaan! 🔥⚡", "roman": "Balik keadaan!" },
+    { "text": "Berkah aturan 7! Dobel enam turun dari langit! ✨🚀", "roman": "Berkah aturan 7!" },
+    { "text": "Saatnya comeback epik dimulai dari sekarang! 😏💥", "roman": "Comeback epik!" },
+    { "text": "Angka 7 emang nggak pernah ngecewain pas kepepet! 🎯🔥", "roman": "Nggak pernah ngecewain!" },
+    { "text": "Anti panik club, Lucky 7 selalu ada jalan! 😎🎲", "roman": "Anti panik club!" },
+    { "text": "Misi penyelamatan sukses! Sekarang waktunya balas! ⚡👑", "roman": "Waktunya balas!" },
+    { "text": "Plot twist tergila gara-gara angka tujuh ini! 💥✨", "roman": "Plot twist tergila!" },
+    { "text": "Nyawa nambah lagi — hati-hati semua di depan! 🚀😤", "roman": "Hati-hati semua!" },
+    { "text": "Kalau rezeki nggak ke mana, 7 aja bisa bikin keajaiban! 🎲🔥", "roman": "Bikin keajaiban!" }
+  ],
+  "capture": [
+    { "text": "Balik ke lobi sana bro! Selamat beristirahat! 💀👋", "roman": "Balik ke lobi sana!" },
+    { "text": "Ketiduran di tengah jalan sih — langsung pulang! 📸💥", "roman": "Langsung pulang!" },
+    { "text": "Maaf ya bestie, tapi bidak lo emang minta dipukul! 😏🎯", "roman": "Maaf ya bestie!" },
+    { "text": "Dadah! Sampai ketemu lagi pas dapet enam nanti! 👋😜", "roman": "Dadah!" },
+    { "text": "Tembakan sniper bersih! Hilang dari peredaran! 🎯😎", "roman": "Sniper bersih!" },
+    { "text": "Dilarang parkir di sini, minggir keluar! 🚫💥", "roman": "Dilarang parkir!" },
+    { "text": "Kemas-kemas koper gih, tiket pulang udah jadi! 🧳👋", "roman": "Tiket pulang udah jadi!" },
+    { "text": "Jangan baper ya, aturan Ludo emang kejam begini! 🔥🎯", "roman": "Jangan baper ya!" },
+    { "text": "Kena deh! Salah posisi pas lagi lengah! ⚡💀", "roman": "Kena deh!" },
+    { "text": "Tombol reset udah dipencet! Siapa target selanjutnya?! 🚀😈", "roman": "Siapa selanjutnya?!" }
+  ],
+  "captured": [
+    { "text": "Wah parah banget sih! Nggak ada akhlak mainnya! 😭💔", "roman": "Wah parah banget!" },
+    { "text": "Di depan gerbang rumah banget lo hajar?! Sakit hati! 😡🔥", "roman": "Sakit hati!" },
+    { "text": "Oke fix, nama lo resmi masuk daftar buronan gue! 📝⚔️", "roman": "Masuk daftar buronan!" },
+    { "text": "Ketawa aja dulu sekarang, balesannya bakal dua kali lipat! 💥😠", "roman": "Balesannya dua kali lipat!" },
+    { "text": "Kenapa pada ngincer gue semua sih, emang gue bos akhir?! 😩🎯", "roman": "Kenapa ngincer gue?!" },
+    { "text": "Aduh, nyesek banget sampe ke ulu hati yang ini! 💔😫", "roman": "Nyesek banget!" },
+    { "text": "Mode villain kebuka — siap-siap jaga belakang kalian! 👿🔥", "roman": "Mode villain kebuka!" },
+    { "text": "Nikmatin dulu senengnya, serangan balik gue pedes! 😏🚀", "roman": "Serangan balik pedes!" },
+    { "text": "Santai, macan terluka justru makin buas! 🔥🦁", "roman": "Macan terluka makin buas!" },
+    { "text": "Hitung aja giliran lo, utang ini wajib lunas! ⚡😤", "roman": "Utang wajib lunas!" }
+  ],
+  "pawn_home": [
+    { "text": "Satu aman di kandang! Coba sentuh kalau berani! 🏠💪", "roman": "Satu aman di kandang!" },
+    { "text": "Masuk! Satu beres, sekarang waktunya buru yang lain! 🔥✨", "roman": "Waktunya buru yang lain!" },
+    { "text": "Selamat sampai tujuan — adem bener rasanya! 🎉🏠", "roman": "Adem bener rasanya!" },
+    { "text": "Masuknya mulus berkelas banget, asli keren! 😏👑", "roman": "Mulus berkelas!" },
+    { "text": "Nggak ada bahaya lagi, bidak ini resmi pensiun! 😎🎯", "roman": "Resmi pensiun!" },
+    { "text": "Udah kecium bau pialanya, dikit lagi kelar! 🏆⚡", "roman": "Kecium bau pialanya!" },
+    { "text": "Licin kayak mentega langsung masuk tengah! 🧈✨", "roman": "Licin kayak mentega!" },
+    { "text": "Sekarang sisa bidak keluar khusus buat berburu! 🚀🔥", "roman": "Khusus buat berburu!" },
+    { "text": "Lega banget asli! Kalian udah telat ngejar! 😜👑", "roman": "Udah telat ngejar!" },
+    { "text": "Selangkah lagi menuju takhta juara! 💥✨", "roman": "Menuju takhta juara!" }
+  ],
+  "home_stretch": [
+    { "text": "Karpet merah udah digelar! Minggir semua! 🏁🚀", "roman": "Minggir semua!" },
+    { "text": "Jangan berani deket-deket jalur gue, peringatan keras! 😡🔥", "roman": "Peringatan keras!" },
+    { "text": "Tinggal sejengkal lagi menang — jangan ada yang nyumpahin! 🙏✨", "roman": "Tinggal sejengkal!" },
+    { "text": "Kalian udah ketinggalan jauh banget di kaca spion! 😏👑", "roman": "Jauh di kaca spion!" },
+    { "text": "Jantung deg-degan parah — tinggal satu angka pas! 💓🎲", "roman": "Jantung deg-degan!" },
+    { "text": "Jalur akhir membara! Trofi udah di depan mata! 🏆⚡", "roman": "Jalur akhir membara!" },
+    { "text": "Jalan tol pribadi tanpa macet — duluan ya! 🛣️👑", "roman": "Jalan tol pribadi!" },
+    { "text": "Match point guys, satu lemparan tepat langsung bungkus! 🎯✨", "roman": "Match point guys!" },
+    { "text": "Nggak ada yang bisa ngerem gue di jalur ini! 😎🔥", "roman": "Nggak ada yang bisa ngerem!" },
+    { "text": "Tahan napas semuanya, mahkota segera mendarat! 💥🏁", "roman": "Mahkota segera mendarat!" }
+  ],
+  "penalty": [
+    { "text": "Aduh! Denda gara-gara kelewat makan itu pedih banget! ⚠️😭", "roman": "Denda pedih banget!" },
+    { "text": "Kelewatan momen pukul, langsung disemprit wasit! 😤💥", "roman": "Disemprit wasit!" },
+    { "text": "Balik ke markas gara-gara penalti?! Aturan kejam! 💔⚡", "roman": "Aturan kejam!" },
+    { "text": "Salah gue guys, tadi sempet lengah — fokus lagi nih! 👀🔥", "roman": "Fokus lagi nih!" },
+    { "text": "Nggak ada ampun sama sekali aturan satu ini! 💀⚠️", "roman": "Nggak ada ampun!" },
+    { "text": "Buang kill gratis terus malah bayar mahal! 🤦‍♂️🎲", "roman": "Malah bayar mahal!" },
+    { "text": "Catatan penting: jangan pernah kasih ampun musuh! 📝⚡", "roman": "Jangan kasih ampun!" },
+    { "text": "Kesandung bentar, tapi pantang nyerah lah! 💪😠", "roman": "Pantang nyerah!" },
+    { "text": "Beres, tinggal kejar lagi pake kecepatan ganda! 🚀😤", "roman": "Kecepatan ganda!" },
+    { "text": "Penalti ini malah bikin gue makin panas mainnya! 🔥😏", "roman": "Makin panas mainnya!" }
+  ],
+  "win": [
+    { "text": "GG guys! Mahkota tetap aman di kepala gue! 👑🏆", "roman": "GG guys!" },
+    { "text": "Udah dibilang dari awal, hari ini susah dilawan! 🔥🥇", "roman": "Susah dilawan!" },
+    { "text": "Sapu bersih total! Siapa mau rematch ayo?! 🎉🚀", "roman": "Sapu bersih total!" },
+    { "text": "Udah tumbang aja? Latihan lagi sana buat ronde depan! 😏⭐", "roman": "Latihan lagi sana!" },
+    { "text": "Dominasi penuh dari awal sampai akhir game! 💥👑", "roman": "Dominasi penuh!" },
+    { "text": "Game kelar dengan cantik! Makasih udah main bareng! 😎🏆", "roman": "Game kelar dengan cantik!" },
+    { "text": "Dadu sama strategi hari ini lagi wangi banget! ⚡🔥", "roman": "Lagi wangi banget!" },
+    { "text": "Bum! Piala diamankan — ada yang berani nantang lagi?! 🎯👑", "roman": "Piala diamankan!" },
+    { "text": "Menang santai tanpa keluar keringat sama sekali! 🥇✨", "roman": "Menang santai!" },
+    { "text": "Matikan lampu, sang juara mau tutup panggung! 🏆😎", "roman": "Tutup panggung!" }
+  ],
+  "loss": [
+    { "text": "GG well played! Bikin tegang sampe akhir tadi! 👏🤝", "roman": "GG well played!" },
+    { "text": "Dadu beneran jual mahal di detik terakhir, nyesek! 💔🎲", "roman": "Dadu jual mahal!" },
+    { "text": "Keren mainnya, tapi langsung rematch sekarang yuk! 😤⚔️", "roman": "Langsung rematch yuk!" },
+    { "text": "Hoki pemula doang tuh, jangan kegeeran dulu! 😏🔥", "roman": "Hoki pemula doang!" },
+    { "text": "Respect sih, comeback lo tadi gila banget asli! ✨👏", "roman": "Comeback lo gila!" },
+    { "text": "Panasi pialanya buat gue, game depan gue ambil balik! 🏆🚀", "roman": "Game depan gue ambil!" },
+    { "text": "Nggak nyangka kalah cuma selisih satu lemparan! 😩⚡", "roman": "Selisih satu lemparan!" },
+    { "text": "Match paling gokil, jantung serasa mau copot! 🤝🎉", "roman": "Match paling gokil!" },
+    { "text": "Santai aja, legenda juga kadang kalah sekali-kali! 🌟🎲", "roman": "Santai aja!" },
+    { "text": "Selamat ya juara, tapi ronde depan punya gue! 😜👏", "roman": "Ronde depan punya gue!" }
+  ],
+  "banter": [
+    { "text": "Lobby ini chaos abis, seru parah vibes-nya! 🔥🎲", "roman": "Chaos abis!" },
+    { "text": "Kelamaan mikir bro, lempar aja dadunya buruan! 😏⏳", "roman": "Lempar aja buruan!" },
+    { "text": "Salah langkah dikit langsung dapet tiket pulang ke base! ⚠️💥", "roman": "Tiket pulang ke base!" },
+    { "text": "Ayo tahan si peringkat satu sebelum kabur kejauhan! 👀🎯", "roman": "Tahan si peringkat satu!" },
+    { "text": "Suasana makin panas, siapa aja masih bisa juara! ⚡👑", "roman": "Suasana makin panas!" },
+    { "text": "Hati-hati jalan, bidak lo lagi gue pantau terus! 😤🔥", "roman": "Lagi gue pantau!" },
+    { "text": "Nggak usah mikir keras, dadu yang nentuin nasib! 🌀✨", "roman": "Dadu nentuin nasib!" },
+    { "text": "Main cepet dikit guys, biar makin kerasa tensinya! 🚀🎲", "roman": "Main cepet dikit!" },
+    { "text": "Keluar dari kotak aman kalau emang punya nyali! 😎⚔️", "roman": "Kalau punya nyali!" },
+    { "text": "Siapa mau aliansi dadakan buat jatuhin pemimpin?! 🤝🎯", "roman": "Aliansi dadakan!" }
+  ]
+}

@@ -4,6 +4,7 @@ import { Server } from 'socket.io';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
+import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 import { RoomManager } from './roomManager';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -14,6 +15,72 @@ const PORT = 3000;
 const TTS_MAX_TEXT_LENGTH = 200;
 const TTS_RATE_LIMIT_MAX = 90;
 const TTS_RATE_LIMIT_WINDOW_MS = 60_000;
+
+// Verified authentic country-native Neural Male & Female voices for all 20 supported languages
+const NEURAL_VOICES = {
+  en: { male: ['en-US-AndrewNeural', 'en-GB-RyanNeural'], female: ['en-US-AriaNeural', 'en-GB-SoniaNeural'] },
+  zh: { male: ['zh-CN-YunjianNeural', 'zh-CN-YunxiNeural'], female: ['zh-CN-XiaoxiaoNeural', 'zh-CN-XiaoyiNeural'] },
+  hi: { male: ['hi-IN-MadhurNeural'], female: ['hi-IN-SwaraNeural'] },
+  es: { male: ['es-MX-JorgeNeural', 'es-ES-AlvaroNeural'], female: ['es-MX-DaliaNeural', 'es-ES-ElviraNeural'] },
+  fr: { male: ['fr-FR-HenriNeural'], female: ['fr-FR-DeniseNeural'] },
+  ar: { male: ['ar-EG-ShakirNeural', 'ar-SA-HamedNeural'], female: ['ar-EG-SalmaNeural', 'ar-SA-ZariyahNeural'] },
+  bn: { male: ['bn-BD-PradeepNeural', 'bn-IN-BashkarNeural'], female: ['bn-IN-TanishaaNeural', 'bn-BD-NabanitaNeural'] },
+  pt: { male: ['pt-BR-AntonioNeural'], female: ['pt-BR-FranciscaNeural'] },
+  ru: {
+    male: ['ru-RU-DmitryNeural', { voice: 'ru-RU-SvetlanaNeural', pitch: '-32Hz', rate: '+1%' }],
+    female: ['ru-RU-SvetlanaNeural'],
+  },
+  ur: { male: ['ur-IN-SalmanNeural', 'ur-PK-AsadNeural'], female: ['ur-IN-GulNeural', 'ur-PK-UzmaNeural'] },
+  id: { male: ['id-ID-ArdiNeural'], female: ['id-ID-GadisNeural'] },
+  de: { male: ['de-DE-ConradNeural', 'de-DE-KillianNeural'], female: ['de-DE-KatjaNeural', 'de-DE-AmalaNeural'] },
+  ja: { male: ['ja-JP-KeitaNeural'], female: ['ja-JP-NanamiNeural'] },
+  tr: { male: ['tr-TR-AhmetNeural'], female: ['tr-TR-EmelNeural'] },
+  vi: { male: ['vi-VN-NamMinhNeural'], female: ['vi-VN-HoaiMyNeural'] },
+  ko: { male: ['ko-KR-InJoonNeural'], female: ['ko-KR-SunHiNeural'] },
+  it: { male: ['it-IT-DiegoNeural'], female: ['it-IT-ElsaNeural'] },
+  fa: { male: ['fa-IR-FaridNeural'], female: ['fa-IR-DilaraNeural'] },
+  ta: { male: ['ta-IN-ValluvarNeural'], female: ['ta-IN-PallaviNeural'] },
+  te: { male: ['te-IN-MohanNeural'], female: ['te-IN-ShrutiNeural'] },
+};
+
+function escapeXml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+async function synthesizeEdgeNeural(text, voiceSpec, seatIdx = 0) {
+  const voiceName = typeof voiceSpec === 'string' ? voiceSpec : voiceSpec.voice;
+  const tts = new MsEdgeTTS({ connectionTimeoutMs: 4500, synthesisTimeoutMs: 5500 });
+  try {
+    await tts.setMetadata(voiceName, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+    const rateOffsets = ['+3%', '+6%', '+1%'];
+    const pitchOffsets = ['+0Hz', '+4Hz', '-4Hz'];
+    const seatVariant = Math.abs(Math.floor(seatIdx || 0)) % 3;
+    const rate = typeof voiceSpec === 'object' && voiceSpec.rate ? voiceSpec.rate : rateOffsets[seatVariant];
+    const pitch = typeof voiceSpec === 'object' && voiceSpec.pitch ? voiceSpec.pitch : pitchOffsets[seatVariant];
+    const { audioStream } = tts.toStream(escapeXml(text), {
+      rate,
+      pitch,
+    });
+    const chunks = [];
+    await new Promise((resolve, reject) => {
+      audioStream.on('data', (chunk) => chunks.push(chunk));
+      audioStream.on('end', resolve);
+      audioStream.on('error', reject);
+    });
+    const buf = Buffer.concat(chunks);
+    if (buf.length < 256) throw new Error('Empty audio stream');
+    return buf;
+  } finally {
+    try {
+      tts.close();
+    } catch {}
+  }
+}
 
 export function createTtsLimiter(maxRequests = TTS_RATE_LIMIT_MAX, windowMs = TTS_RATE_LIMIT_WINDOW_MS) {
   const ipBuckets = new Map();
@@ -73,7 +140,7 @@ export function createLudoCoreServer(options = {}) {
     return res.json(summary);
   });
 
-  // High-fidelity native language TTS endpoint with cache-first delivery + per-IP rate limiting on misses
+  // High-fidelity native language male/female human Neural TTS endpoint with cache-first delivery
   const ttsAudioCache = new Map();
 
   app.get('/api/tts', async (req, res) => {
@@ -87,20 +154,24 @@ export function createLudoCoreServer(options = {}) {
       }
 
       const rawText = String(req.query.text || '').trim();
-      const lang = String(req.query.lang || 'ur').trim().toLowerCase().slice(0, 12);
+      const langRaw = String(req.query.lang || 'en').trim().toLowerCase().slice(0, 12);
+      const baseLang = langRaw.split(/[-_]/)[0] || 'en';
+      const gender = String(req.query.gender || 'male').trim().toLowerCase() === 'female' ? 'female' : 'male';
+      const seatIdx = Number.parseInt(String(req.query.seat || '0'), 10) || 0;
+
       if (!rawText) return res.status(400).send('No text');
       if (rawText.length > TTS_MAX_TEXT_LENGTH) {
         return res.status(400).send(`Text too long (max ${TTS_MAX_TEXT_LENGTH} characters)`);
       }
 
       const cleanText = rawText
-        .replace(/[\u{1F300}-\u{1F9FF}]|[\u{2600}-\u{26FF}]|[\u{2700}-\u{27BF}]|[\u{1F600}-\u{1F64F}]|[\u{1F680}-\u{1F6FF}]/gu, '')
+        .replace(/[\u{1F300}-\u{1F9FF}]|[\u{2600}-\u{26FF}]|[\u{2700}-\u{27BF}]|[\u{1F600}-\u{1F64F}]|[\u{1F680}-\u{1F6FF}]|[\u{FE0F}]/gu, '')
+        .replace(/\s+/g, ' ')
         .trim();
       if (!cleanText) return res.status(400).send('Empty text');
 
-      const langMap = { zh: 'zh-CN', fa: 'ar' };
-      const targetLang = langMap[lang] || lang;
-      const cacheKey = `${targetLang}:${cleanText}`;
+      const seatVariant = Math.abs(seatIdx) % 3;
+      const cacheKey = `${baseLang}:${gender}:${seatVariant}:${cleanText}`;
 
       if (ttsAudioCache.has(cacheKey)) {
         res.setHeader('Content-Type', 'audio/mpeg');
@@ -108,18 +179,40 @@ export function createLudoCoreServer(options = {}) {
         return res.send(ttsAudioCache.get(cacheKey));
       }
 
-      const ttsUrl = `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(cleanText)}&tl=${encodeURIComponent(targetLang)}&client=tw-ob`;
-      const ttsRes = await fetch(ttsUrl, {
-        headers: {
-          'User-Agent':
-            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        },
-      });
+      let buffer = null;
+      const voicePool = NEURAL_VOICES[baseLang]?.[gender] || NEURAL_VOICES.en[gender];
+      // Rotate preferred voice by seat when multiple natural speakers exist (e.g. US/UK or MX/ES or EG/SA)
+      const orderedVoices =
+        voicePool.length > 1 && seatIdx % 2 === 1 ? [...voicePool.slice(1), voicePool[0]] : voicePool;
 
-      if (!ttsRes.ok) return res.status(502).send('TTS unavailable');
-      const buffer = Buffer.from(await ttsRes.arrayBuffer());
+      for (const voiceName of orderedVoices) {
+        try {
+          buffer = await synthesizeEdgeNeural(cleanText, voiceName, seatIdx);
+          if (buffer) break;
+        } catch {
+          // Try next verified voice candidate for this language/gender
+        }
+      }
 
-      if (ttsAudioCache.size > 600) {
+      // Secondary network fallback to Google Translate TTS only if Neural TTS is temporarily unreachable
+      if (!buffer) {
+        const gLangMap = { zh: 'zh-CN' };
+        const targetLang = gLangMap[baseLang] || baseLang;
+        const ttsUrl = `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(cleanText)}&tl=${encodeURIComponent(targetLang)}&client=tw-ob`;
+        const ttsRes = await fetch(ttsUrl, {
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+          },
+        });
+        if (ttsRes.ok) {
+          buffer = Buffer.from(await ttsRes.arrayBuffer());
+        }
+      }
+
+      if (!buffer || buffer.length === 0) return res.status(502).send('TTS unavailable');
+
+      if (ttsAudioCache.size > 800) {
         const oldest = ttsAudioCache.keys().next().value;
         if (oldest) ttsAudioCache.delete(oldest);
       }

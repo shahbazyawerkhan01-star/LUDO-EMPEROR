@@ -7,27 +7,31 @@ import {
   checkCompulsoryCapturePenalties,
   cloneDefaultPlayers,
   COLORED_PATH_START_POS,
+  createEmptyGrudges,
   createInitialPawns,
   createInitialPlayerStats,
+  decrementSeatGrudge,
   evaluateCaptureObligation,
   evaluateRivalryState,
   executePawnMove,
-  getMatchLeader,
   getPawnPath,
   getPlayerRankings,
   isMovePartOfCaptureSequence,
   pickBestAIMove,
   previewMoveCapturedVictims,
+  recordCaptureGrudge,
   resolvePawnTapMove,
   rollDicePair,
   shouldPromptGulChoice,
   stripSeatTag,
   type CaptureCandidate,
   type ExtraTurnReason,
+  type GrudgeEntry,
   type PawnState,
   type PlayerConfig,
   type PlayerStats,
   type RankingEntry,
+  type RivalryState,
 } from '../game/rules';
 import {
   getAILine,
@@ -35,6 +39,7 @@ import {
   getPersonalityEmote,
   getRivalryCalloutLine,
   getStaticAiClipUrl,
+  pickRivalryCalloutIndex,
   preloadDialogueLanguage,
   type BanterEvent,
   type RivalryCalloutKind,
@@ -155,6 +160,25 @@ export interface PendingMoveChoice {
   dieIdx: number | 'combined';
 }
 
+export interface RivalryBannerState {
+  id: number;
+  kind: RivalryCalloutKind;
+  icon: string;
+  title: string;
+  message: string;
+  targetSeat: number;
+  actorSeat: number;
+  leaderPct: number;
+  until: number;
+}
+
+export interface LocalReactionEntry {
+  seatIndex: number;
+  emoji: string;
+  until: number;
+  key: number;
+}
+
 export interface GameStoreState {
   screen: ScreenMode;
   activeModal: ActiveModal;
@@ -204,10 +228,16 @@ export interface GameStoreState {
   progression: ProgressionState;
   rankings: RankingEntry[];
   winner: number | null;
+  winAnimationCompleted: boolean;
+  matchStartedAt: number | null;
+  matchDurationSec: number | null;
   bannerText: string;
   speakingSeat: number | null;
-  aiGrudges: Record<number, { attackerIdx: number; turnsLeft: number }>;
-  dethroneAlertedLeader: number | null;
+  rivalry: RivalryState | null;
+  grudges: (GrudgeEntry | null)[];
+  dethroneAlertedLeaders: number[];
+  rivalryBanner: RivalryBannerState | null;
+  localReactions: Record<number, LocalReactionEntry>;
 
   // Prompts
   pendingCoachMove: PendingMoveChoice | null;
@@ -279,6 +309,7 @@ export interface GameStoreState {
   pauseLocalMatch: () => void;
   resumeLocalMatch: () => void;
   setAdOverlayOpen: (open: boolean) => void;
+  setWinAnimationCompleted: (completed: boolean) => void;
   rollLocalDice: (useWish?: boolean, fromAutoPlay?: boolean) => void;
   handleLocalPawnTap: (pIdx: number, pawnIdx: number) => void;
   handleLocalCombinedMove: (pIdx: number, pawnIdx: number) => void;
@@ -290,6 +321,8 @@ export interface GameStoreState {
   resolveSaveToken: (choice: 'save' | 'accept') => void;
   tickLocalTimer: () => void;
   triggerReaction: (seatIdx: number, emoji: string) => void;
+  recordLocalReaction: (seatIdx: number, emoji: string) => void;
+  clearRivalryBanner: () => void;
   speakPlayerText: (seatIdx: number, text: string) => void;
   toggleAiVoiceMute: () => void;
   toggleSeatMute: (seatIdx: number) => void;
@@ -413,6 +446,19 @@ let lastSyncedDialogueKey = '';
 let lastSyncedDialogueAt = 0;
 let lastPassPlayAiTokenOverrides: Partial<Record<number, CharacterArchetypeId>> = {};
 const whisperBadgeTimers = new Map<number, ReturnType<typeof setTimeout>>();
+let rivalryBannerTimer: ReturnType<typeof setTimeout> | null = null;
+let rivalryBannerSeq = 0;
+let reactionSeq = 0;
+const localReactionTimers = new Map<number, ReturnType<typeof setTimeout>>();
+
+function clearRivalryUiTimers() {
+  if (rivalryBannerTimer) {
+    clearTimeout(rivalryBannerTimer);
+    rivalryBannerTimer = null;
+  }
+  localReactionTimers.forEach((t) => clearTimeout(t));
+  localReactionTimers.clear();
+}
 
 function clearLocalTimers() {
   if (aiTimeout) {
@@ -433,6 +479,7 @@ function clearLocalTimers() {
   pendingPassCallback = null;
   banterTimers.forEach((t) => clearTimeout(t));
   banterTimers = [];
+  clearRivalryUiTimers();
 }
 
 function suspendLocalTimers() {
@@ -604,7 +651,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         lastRoutineSpeechAt = now;
       }
 
-      const { text: line, lineIdx } = getAILineWithIndex(st.prefs.language, event);
+      const { text: line, lineIdx } = getAILineWithIndex(st.prefs.language, event, undefined, player.gender);
 
       if (!isMuted && st.prefs.volume > 0.01) {
         sfx.speakTTS(line, st.prefs.language, {
@@ -612,7 +659,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           gender: player.gender,
           seatIdx: pIdx,
           priority: isHighPriority ? 'high' : 'normal',
-          staticClipUrl: getStaticAiClipUrl(st.prefs.language, event, lineIdx),
+          staticClipUrl: getStaticAiClipUrl(st.prefs.language, event, lineIdx, player.gender),
           onStart: () => {
             get().sceneHandlers.showSpeech?.(pIdx, line);
             set({ speakingSeat: pIdx });
@@ -634,63 +681,142 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     }
   };
 
+  const recordReactionInternal = (seatIdx: number, emoji: string) => {
+    const st = get();
+    if (seatIdx < 0 || seatIdx >= 5 || st.prefs.mutedSeats.includes(seatIdx)) return;
+    const prevTimer = localReactionTimers.get(seatIdx);
+    if (prevTimer) clearTimeout(prevTimer);
+    const key = ++reactionSeq;
+    const until = Date.now() + 2400;
+    set((cur) => ({
+      localReactions: {
+        ...cur.localReactions,
+        [seatIdx]: { seatIndex: seatIdx, emoji, until, key },
+      },
+    }));
+    const t = setTimeout(() => {
+      localReactionTimers.delete(seatIdx);
+      set((cur) => {
+        if (cur.localReactions[seatIdx]?.key !== key) return cur;
+        const next = { ...cur.localReactions };
+        delete next[seatIdx];
+        return { localReactions: next };
+      });
+    }, 2400);
+    localReactionTimers.set(seatIdx, t);
+    st.sceneHandlers.spawnReaction?.(seatIdx, emoji);
+  };
+
   const triggerCrowdReactions = (targetSeat: number, actorSeat: number, emojis: string[]) => {
     const st = get();
     st.players.forEach((pl, idx) => {
-      if (idx === targetSeat || (!pl.isAI && idx !== actorSeat)) return;
+      if (idx === targetSeat || st.prefs.mutedSeats.includes(idx)) return;
+      if (!pl.isAI && idx !== actorSeat) return;
       const emoji = emojis[idx % emojis.length] || '🎯';
       const delay = idx === actorSeat ? 0 : 180 + idx * 140;
       const t = setTimeout(() => {
-        get().sceneHandlers.spawnReaction?.(idx, emoji);
+        recordReactionInternal(idx, emoji);
       }, delay);
       banterTimers.push(t);
     });
   };
 
-  const emitRivalryCallout = (
-    pIdx: number,
-    kind: RivalryCalloutKind,
-    targetIdx: number,
-    leaderPct = 0,
-    delayMs = 0,
-    seedIdx?: number,
-  ) => {
+  const emitRivalryEvent = (opts: {
+    actorSeat: number;
+    kind: RivalryCalloutKind;
+    targetSeat: number;
+    leaderPct?: number;
+    delayMs?: number;
+    seedIdx?: number;
+    voiceActorSeat?: number;
+  }) => {
+    const { actorSeat, kind, targetSeat, leaderPct = 0, delayMs = 0, seedIdx, voiceActorSeat } = opts;
     const run = () => {
       const st = get();
       if (!st.gameStarted || st.matchOver) return;
-      const player = st.players[pIdx];
-      if (!player || !player.isAI) return;
-      const targetName = stripSeatTag(st.players[targetIdx]?.name || `Player ${targetIdx + 1}`);
-      const line = getRivalryCalloutLine({
-        kind,
-        personality: player.personality,
-        targetName,
-        leaderPct,
-        seedIdx,
-      });
-      st.sceneHandlers.spawnReaction?.(pIdx, kind === 'dethrone_alert' ? '🎯' : '🔥');
-      if (st.prefs.aiVoiceMuted || st.prefs.mutedSeats.includes(pIdx)) {
-        st.sceneHandlers.showSpeech?.(pIdx, line);
-        return;
+      const actorPlayer = st.players[actorSeat];
+      const voiceIdx =
+        typeof voiceActorSeat === 'number' && voiceActorSeat >= 0 && voiceActorSeat < 5
+          ? voiceActorSeat
+          : actorSeat;
+      const voicePlayer = st.players[voiceIdx];
+      const targetName = stripSeatTag(st.players[targetSeat]?.name || `Player ${targetSeat + 1}`);
+      const actorName = stripSeatTag(actorPlayer?.name || `Player ${actorSeat + 1}`);
+      const pctRounded = Math.max(0, Math.round(leaderPct || 0));
+      const personality = voicePlayer?.personality || actorPlayer?.personality || 'Rival';
+      const resolvedSeed =
+        typeof seedIdx === 'number' && Number.isInteger(seedIdx) && seedIdx >= 0
+          ? seedIdx
+          : pickRivalryCalloutIndex(personality, kind);
+      const message = getRivalryCalloutLine(personality, kind, targetName, pctRounded, resolvedSeed);
+
+      let icon = '🚨';
+      let title = `TARGET LOCKED • ${targetName.toUpperCase()} (${pctRounded}%)`;
+      let observerEmojis = ['🎯', '🚨', '⚔️', '🔥'];
+      if (kind === 'leader_hit') {
+        icon = '🎯';
+        title = `LEADER DETHRONED • ${actorName.toUpperCase()} HIT ${targetName.toUpperCase()}`;
+        observerEmojis = ['🎯', '🔥', '😱', '💥', '👑'];
+      } else if (kind === 'grudge_hit') {
+        icon = '🔥';
+        title = `PAYBACK! • ${actorName.toUpperCase()} VS ${targetName.toUpperCase()}`;
+        observerEmojis = ['🔥', '⚔️', '😤', '💥'];
       }
-      if (st.prefs.volume > 0.01) {
-        sfx.speakTTS(line, 'en', {
-          isAi: true,
-          gender: player.gender,
-          seatIdx: pIdx,
-          priority: 'high',
-          onStart: () => {
-            get().sceneHandlers.showSpeech?.(pIdx, line);
-            set({ speakingSeat: pIdx });
-          },
-          onEnd: () => {
-            if (get().speakingSeat === pIdx) set({ speakingSeat: null });
-          },
-        });
-      } else {
-        st.sceneHandlers.showSpeech?.(pIdx, line);
+
+      if (rivalryBannerTimer) {
+        clearTimeout(rivalryBannerTimer);
+        rivalryBannerTimer = null;
+      }
+      const bannerId = ++rivalryBannerSeq;
+      const until = Date.now() + 4200;
+      set({
+        rivalryBanner: {
+          id: bannerId,
+          kind,
+          icon,
+          title,
+          message,
+          targetSeat,
+          actorSeat,
+          leaderPct: pctRounded,
+          until,
+        },
+      });
+      rivalryBannerTimer = setTimeout(() => {
+        rivalryBannerTimer = null;
+        if (get().rivalryBanner?.id === bannerId) {
+          set({ rivalryBanner: null });
+        }
+      }, 4200);
+
+      triggerCrowdReactions(targetSeat, actorSeat, observerEmojis);
+
+      if (voicePlayer && voicePlayer.isAI && !st.prefs.mutedSeats.includes(voiceIdx)) {
+        recordReactionInternal(voiceIdx, kind === 'dethrone_alert' ? '🎯' : '🔥');
+        if (st.prefs.aiVoiceMuted) {
+          st.sceneHandlers.showSpeech?.(voiceIdx, message);
+          return;
+        }
+        if (st.prefs.volume > 0.01) {
+          sfx.speakTTS(message, 'en', {
+            isAi: true,
+            gender: voicePlayer.gender,
+            seatIdx: voiceIdx,
+            priority: 'high',
+            onStart: () => {
+              get().sceneHandlers.showSpeech?.(voiceIdx, message);
+              set({ speakingSeat: voiceIdx });
+            },
+            onEnd: () => {
+              if (get().speakingSeat === voiceIdx) set({ speakingSeat: null });
+            },
+          });
+        } else {
+          st.sceneHandlers.showSpeech?.(voiceIdx, message);
+        }
       }
     };
+
     if (delayMs > 0) {
       const t = setTimeout(run, delayMs);
       banterTimers.push(t);
@@ -749,7 +875,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         const activePlayer = cur.players[cur.currentPlayer];
         const { move } = pickBestAIMove(cur.pawns, cur.currentPlayer, cur.movesAvailable, cur.dice, {
           personality: activePlayer?.personality,
-          grudgeTargetIdx: cur.aiGrudges[cur.currentPlayer]?.attackerIdx ?? null,
+          grudgeTargetIdx: cur.grudges[cur.currentPlayer]?.targetIdx ?? null,
         });
         if (!move) {
           advanceLocalTurn();
@@ -816,9 +942,15 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       emitBanter(pick.idx, 'loss', 2400);
     }
 
+    const matchDurationSec = st.matchStartedAt
+      ? Math.max(1, Math.round((Date.now() - st.matchStartedAt) / 1000))
+      : null;
+
     set({
       matchOver: true,
       winner: winnerIdx,
+      winAnimationCompleted: false,
+      matchDurationSec,
       rankings,
       winStats: nextStats,
       movesAvailable: [],
@@ -836,17 +968,13 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     clearLocalTimers();
     sfx.stopHeartbeat();
 
+    const endingSeat = st.currentPlayer;
     const keepSame = st.extraTurnEarned;
     const nextP = keepSame ? st.currentPlayer : (st.currentPlayer + 1) % 5;
     const nextPlayerObj = st.players[nextP];
 
-    const nextGrudges: Record<number, { attackerIdx: number; turnsLeft: number }> = {};
-    for (const [k, v] of Object.entries(st.aiGrudges)) {
-      const seatKey = Number(k);
-      if (v && v.turnsLeft > 1) {
-        nextGrudges[seatKey] = { attackerIdx: v.attackerIdx, turnsLeft: v.turnsLeft - 1 };
-      }
-    }
+    const nextGrudges = st.grudges.map((g) => (g ? { ...g } : null));
+    decrementSeatGrudge(nextGrudges, endingSeat);
 
     set({
       currentPlayer: nextP,
@@ -868,7 +996,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       turnCapturingPawns: [],
       pendingCoachMove: null,
       pendingGulMove: null,
-      aiGrudges: nextGrudges,
+      grudges: nextGrudges,
       turnSecondsLeft: st.prefs.turnTimerEnabled ? st.prefs.turnTimerDuration : 0,
       bannerText: keepSame
         ? `🎲 ${nextPlayerObj.name} Bonus Turn!`
@@ -1025,11 +1153,6 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     const startPos = nextPawns[pIdx][pawnIdx].pos;
 
     const preRivalry = evaluateRivalryState(st.pawns, -1);
-    const preTargetLeader =
-      preRivalry.leaderIdx !== -1 && preRivalry.leaderIdx !== pIdx
-        ? preRivalry.leaderIdx
-        : getMatchLeader(st.pawns, pIdx).leaderIdx;
-    const preGrudgeTarget = st.aiGrudges[pIdx]?.attackerIdx ?? -1;
 
     const outcome = executePawnMove(
       nextPawns,
@@ -1058,7 +1181,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     let requiredCaptures = st.turnRequiredCaptures;
     let candidatePawns = [...st.turnCandidatePawns];
     let midTurnMissed = [...st.turnMidTurnMissedCandidates];
-    const nextGrudges = { ...st.aiGrudges };
+    const nextGrudges = st.grudges.map((g) => (g ? { ...g } : null));
     let hitLeaderBanner = '';
 
     if (outcome.reachedCenterHome) {
@@ -1087,31 +1210,34 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       }
 
       const victimIdx = outcome.capturedVictims[0].playerIdx;
-      nextGrudges[victimIdx] = { attackerIdx: pIdx, turnsLeft: 6 };
-      const hitGrudge = outcome.capturedVictims.some((v) => v.playerIdx === preGrudgeTarget);
-      if (hitGrudge) {
-        delete nextGrudges[pIdx];
-      }
-
+      const grudgeRes = recordCaptureGrudge(nextGrudges, pIdx, victimIdx);
       const hitLeader =
-        preTargetLeader !== -1 &&
-        preRivalry.leaderPct >= 30 &&
-        outcome.capturedVictims.some((v) => v.playerIdx === preTargetLeader);
+        preRivalry.leaderIdx !== -1 &&
+        (preRivalry.tier === 'dethrone' || preRivalry.leaderPct >= 20) &&
+        outcome.capturedVictims.some((v) => v.playerIdx === preRivalry.leaderIdx);
 
       if (hitLeader) {
-        const victimName = stripSeatTag(st.players[preTargetLeader]?.name || `Player ${preTargetLeader + 1}`);
+        const leaderSeat = preRivalry.leaderIdx;
+        const victimName = stripSeatTag(st.players[leaderSeat]?.name || `Player ${leaderSeat + 1}`);
         hitLeaderBanner = `🎯 ${stripSeatTag(player.name)} dethroned leader ${victimName}!`;
-        triggerCrowdReactions(preTargetLeader, pIdx, ['🎯', '🔥', '😱', '💥', '👑']);
-        if (player.isAI) {
-          emitRivalryCallout(pIdx, 'leader_hit', preTargetLeader, preRivalry.leaderPct);
-        } else {
-          const cheerAi = st.players.findIndex((pl, idx) => pl.isAI && idx !== preTargetLeader);
-          if (cheerAi !== -1) {
-            emitRivalryCallout(cheerAi, 'leader_hit', preTargetLeader, preRivalry.leaderPct, 250);
-          }
-        }
-      } else if (hitGrudge && player.isAI) {
-        emitRivalryCallout(pIdx, 'grudge_hit', preGrudgeTarget);
+        const cheerAi = player.isAI
+          ? pIdx
+          : st.players.findIndex((pl, idx) => pl.isAI && idx !== leaderSeat);
+        emitRivalryEvent({
+          actorSeat: pIdx,
+          kind: 'leader_hit',
+          targetSeat: leaderSeat,
+          leaderPct: preRivalry.leaderPct,
+          voiceActorSeat: cheerAi !== -1 ? cheerAi : pIdx,
+          delayMs: player.isAI ? 0 : 250,
+        });
+      } else if (grudgeRes.revengeHit) {
+        emitRivalryEvent({
+          actorSeat: pIdx,
+          kind: 'grudge_hit',
+          targetSeat: victimIdx,
+          leaderPct: preRivalry.leaderPct,
+        });
       } else {
         emitBanter(pIdx, 'capture');
       }
@@ -1119,19 +1245,23 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     }
 
     const postRivalry = evaluateRivalryState(nextPawns, -1);
-    let nextDethroneAlert = st.dethroneAlertedLeader;
+    let nextAlertedLeaders = st.dethroneAlertedLeaders;
     if (
       !outcome.wonMatch &&
       postRivalry.tier === 'dethrone' &&
       postRivalry.leaderIdx !== -1 &&
-      nextDethroneAlert !== postRivalry.leaderIdx
+      !nextAlertedLeaders.includes(postRivalry.leaderIdx)
     ) {
-      nextDethroneAlert = postRivalry.leaderIdx;
+      nextAlertedLeaders = [...nextAlertedLeaders, postRivalry.leaderIdx];
       const heraldSeat = st.players.findIndex((pl, idx) => pl.isAI && idx !== postRivalry.leaderIdx);
-      triggerCrowdReactions(postRivalry.leaderIdx, heraldSeat, ['🎯', '🚨', '⚔️', '🔥']);
-      if (heraldSeat !== -1) {
-        emitRivalryCallout(heraldSeat, 'dethrone_alert', postRivalry.leaderIdx, postRivalry.leaderPct, 650);
-      }
+      const commentatorSeat = heraldSeat !== -1 ? heraldSeat : (postRivalry.leaderIdx + 1) % 5;
+      emitRivalryEvent({
+        actorSeat: commentatorSeat,
+        kind: 'dethrone_alert',
+        targetSeat: postRivalry.leaderIdx,
+        leaderPct: postRivalry.leaderPct,
+        delayMs: 650,
+      });
     }
 
     if (dieIdx === 'combined') {
@@ -1145,8 +1275,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         pawns: nextPawns,
         playerStats: nextStats,
         movesAvailable: [],
-        aiGrudges: nextGrudges,
-        dethroneAlertedLeader: nextDethroneAlert,
+        rivalry: postRivalry,
+        grudges: nextGrudges,
+        dethroneAlertedLeaders: nextAlertedLeaders,
       });
       finishLocalVictory(pIdx);
       return;
@@ -1189,8 +1320,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         turnCandidatePawns: candidatePawns,
         turnMidTurnMissedCandidates: midTurnMissed,
         turnCapturingPawns: capturingPawns,
-        aiGrudges: nextGrudges,
-        dethroneAlertedLeader: nextDethroneAlert,
+        rivalry: postRivalry,
+        grudges: nextGrudges,
+        dethroneAlertedLeaders: nextAlertedLeaders,
         bannerText: banner,
       });
       schedulePassTurn(
@@ -1232,8 +1364,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         turnCandidatePawns: candidatePawns,
         turnMidTurnMissedCandidates: midTurnMissed,
         turnCapturingPawns: capturingPawns,
-        aiGrudges: nextGrudges,
-        dethroneAlertedLeader: nextDethroneAlert,
+        rivalry: postRivalry,
+        grudges: nextGrudges,
+        dethroneAlertedLeaders: nextAlertedLeaders,
         bannerText:
           hitLeaderBanner ||
           (st.turnAutoPlay
@@ -1294,10 +1427,16 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     progression: initialProgression,
     rankings: [],
     winner: null,
+    winAnimationCompleted: false,
+    matchStartedAt: null,
+    matchDurationSec: null,
     bannerText: '',
     speakingSeat: null,
-    aiGrudges: {},
-    dethroneAlertedLeader: null,
+    rivalry: null,
+    grudges: createEmptyGrudges(),
+    dethroneAlertedLeaders: [],
+    rivalryBanner: null,
+    localReactions: {},
 
     pendingCoachMove: null,
     pendingGulMove: null,
@@ -1338,6 +1477,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     setScreen: (screen) => set({ screen }),
     setActiveModal: (activeModal) => set({ activeModal }),
     setPendingInviteCode: (pendingInviteCode) => set({ pendingInviteCode }),
+    setWinAnimationCompleted: (winAnimationCompleted) => set({ winAnimationCompleted }),
     openProfileModal: (seatIdx) => set({ profileSeatIdx: seatIdx, activeModal: 'profile' }),
     openWishModal: (seatIdx) => set({ wishSeatIdx: seatIdx, activeModal: 'wish' }),
     openWishChoiceModal: (seatIdx) => {
@@ -1505,7 +1645,14 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       get().showToast('Statistics & balances reset.');
     },
 
-    setSceneHandlers: (sceneHandlers) => set({ sceneHandlers }),
+    setSceneHandlers: (sceneHandlers) => {
+      if (!sceneHandlers.showSpeech && !sceneHandlers.spawnReaction) {
+        clearRivalryUiTimers();
+        set({ sceneHandlers, rivalryBanner: null, localReactions: {} });
+        return;
+      }
+      set({ sceneHandlers });
+    },
     selectDieIndex: (idx) => {
       if (get().turnAutoPlay) return;
       set({ selectedDieIndex: idx, userSelectedDie: idx !== null });
@@ -1593,9 +1740,15 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         pendingGulMove: null,
         aiTokenOverrides: nextAiTokenOverrides,
         winner: null,
+        winAnimationCompleted: false,
+        matchStartedAt: Date.now(),
+        matchDurationSec: null,
         rankings: [],
-        aiGrudges: {},
-        dethroneAlertedLeader: null,
+        rivalry: null,
+        grudges: createEmptyGrudges(),
+        dethroneAlertedLeaders: [],
+        rivalryBanner: null,
+        localReactions: {},
         bannerText: `${st.players[0].name}: ${translate(st.prefs.language, 'roll_hint')}`,
       });
 
@@ -1629,6 +1782,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         aiTokenOverrides: {},
         gameStarted: false,
         matchOver: false,
+        winAnimationCompleted: false,
+        matchStartedAt: null,
+        matchDurationSec: null,
         isOnline: false,
         isPaused: false,
         pendingSaveToken: null,
@@ -1639,8 +1795,11 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         roomCode: null,
         mySeat: null,
         speakingSeat: null,
-        aiGrudges: {},
-        dethroneAlertedLeader: null,
+        rivalry: null,
+        grudges: createEmptyGrudges(),
+        dethroneAlertedLeaders: [],
+        rivalryBanner: null,
+        localReactions: {},
         voiceCallJoined: false,
         voiceCallConnecting: false,
         voiceCallMuted: false,
@@ -2197,8 +2356,20 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     },
 
     triggerReaction: (seatIdx, emoji) => {
-      get().sceneHandlers.spawnReaction?.(seatIdx, emoji);
+      recordReactionInternal(seatIdx, emoji);
       sfx.play('notification', 0.4);
+    },
+
+    recordLocalReaction: (seatIdx, emoji) => {
+      recordReactionInternal(seatIdx, emoji);
+    },
+
+    clearRivalryBanner: () => {
+      if (rivalryBannerTimer) {
+        clearTimeout(rivalryBannerTimer);
+        rivalryBannerTimer = null;
+      }
+      set({ rivalryBanner: null });
     },
 
     speakPlayerText: (seatIdx, text) => {
@@ -2319,6 +2490,14 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         saveTokenUsedThisMatch: [false, false, false, false, false],
         pendingSaveToken: null,
         penaltySaveUsedThisMatch: [0, 0, 0, 0, 0],
+        winAnimationCompleted: false,
+        matchStartedAt: roomState.started ? Date.now() : null,
+        matchDurationSec: null,
+        rivalry: null,
+        grudges: createEmptyGrudges(),
+        dethroneAlertedLeaders: [],
+        rivalryBanner: null,
+        localReactions: {},
       });
       if (roomState.started && roomState.match) {
         get().applyServerRoomUpdate({ code: roomCode, ...roomState });
@@ -2450,10 +2629,25 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       const prevHasRolled = st.hasRolled;
       const prevMovesLen = st.movesAvailable.length;
       const wasStarted = st.gameStarted;
-      if (!wasStarted && roomState.started) {
+      const isFreshOnlineMatch =
+        (!wasStarted && roomState.started) ||
+        (st.matchOver && !roomState.matchEnded && roomState.started);
+      if (patch.pawns) {
+        patch.rivalry = evaluateRivalryState(patch.pawns, -1);
+      }
+      if (isFreshOnlineMatch) {
+        clearRivalryUiTimers();
         patch.saveTokenUsedThisMatch = [false, false, false, false, false];
         patch.pendingSaveToken = null;
         patch.penaltySaveUsedThisMatch = [0, 0, 0, 0, 0];
+        patch.winAnimationCompleted = false;
+        patch.matchStartedAt = Date.now();
+        patch.matchDurationSec = null;
+        patch.rivalry = patch.pawns ? evaluateRivalryState(patch.pawns, -1) : null;
+        patch.grudges = createEmptyGrudges();
+        patch.dethroneAlertedLeaders = [];
+        patch.rivalryBanner = null;
+        patch.localReactions = {};
       }
       const prevPawns = st.pawns;
       const prevPlayerStats = st.playerStats;
@@ -2603,9 +2797,14 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         sfx.evictAudioClipCache(w.clip);
         revokeAudioUrl(w.clip);
       });
+      const matchDurationSec = st.matchStartedAt
+        ? Math.max(1, Math.round((Date.now() - st.matchStartedAt) / 1000))
+        : null;
       set({
         matchOver: true,
         winner,
+        winAnimationCompleted: false,
+        matchDurationSec,
         rankings,
         winStats: nextWinStats,
         turnExpiresAt: null,
@@ -2658,13 +2857,13 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         if (!isHighPriority && sfx.isVoiceBusy()) {
           return;
         }
-        const line = getAILine(cur.prefs.language, event, lineIdx);
+        const line = getAILine(cur.prefs.language, event, lineIdx, p.gender);
         sfx.speakTTS(line, cur.prefs.language, {
           isAi: true,
           gender: p.gender,
           seatIdx,
           priority: isHighPriority ? 'high' : 'normal',
-          staticClipUrl: getStaticAiClipUrl(cur.prefs.language, event, lineIdx),
+          staticClipUrl: getStaticAiClipUrl(cur.prefs.language, event, lineIdx, p.gender),
           onStart: () => {
             get().sceneHandlers.showSpeech?.(seatIdx, line);
             set({ speakingSeat: seatIdx });
@@ -2684,21 +2883,34 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       const targetName = stripSeatTag(st.players[targetSeat]?.name || `Player ${targetSeat + 1}`);
       const actor = st.players[actorSeat];
       const actorName = stripSeatTag(actor?.name || `Player ${actorSeat + 1}`);
-      if (kind === 'leader_hit') {
-        triggerCrowdReactions(targetSeat, actorSeat, ['🎯', '🔥', '😱', '💥', '👑']);
-      } else if (kind === 'dethrone_alert') {
-        triggerCrowdReactions(targetSeat, actorSeat, ['🎯', '🚨', '⚔️', '🔥']);
-        st.appendChatMessage({
-          id: `rivalry_${Date.now()}_${targetSeat}`,
-          sender: `🤖 ${actorName}`,
-          text: `${targetName} hit ${Math.round(leaderPct || 0)}%! Whisper to allies & trap the leader! 🎯`,
-          seatIndex: actorSeat,
-          timestamp: Date.now(),
-          kind: 'text',
-        });
-      }
-      if (actor && actor.isAI && !st.prefs.mutedSeats.includes(actorSeat)) {
-        emitRivalryCallout(actorSeat, kind, targetSeat, leaderPct, kind === 'dethrone_alert' ? 350 : 0, seedIdx);
+      const cheerAi =
+        actor?.isAI
+          ? actorSeat
+          : st.players.findIndex((pl, idx) => pl.isAI && idx !== targetSeat);
+
+      emitRivalryEvent({
+        actorSeat,
+        kind,
+        targetSeat,
+        leaderPct,
+        seedIdx,
+        voiceActorSeat: cheerAi !== -1 ? cheerAi : actorSeat,
+      });
+
+      if (kind === 'dethrone_alert') {
+        const hasConnectedHumanOpponents = Object.values(st.onlineSeats).some(
+          (s) => !!s && !s.isAI && !!s.connected && s.seatIndex !== st.mySeat,
+        );
+        if (hasConnectedHumanOpponents && !st.prefs.mutedSeats.includes(actorSeat)) {
+          st.appendChatMessage({
+            id: `rivalry_${Date.now()}_${targetSeat}`,
+            sender: `🤖 ${actorName}`,
+            text: `${targetName} hit ${Math.round(leaderPct || 0)}%! Whisper to allies & trap the leader! 🎯`,
+            seatIndex: actorSeat,
+            timestamp: Date.now(),
+            kind: 'text',
+          });
+        }
       }
     },
 
@@ -2844,6 +3056,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       sfx.stopVoiceClip();
       sfx.setRoutineAiPaused(false);
       sfx.setLiveVoiceActive(false);
+      clearRivalryUiTimers();
       set({
         isOnline: false,
         roomCode: null,
@@ -2851,8 +3064,11 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         hostSeatIndex: 0,
         amHost: false,
         speakingSeat: null,
-        aiGrudges: {},
-        dethroneAlertedLeader: null,
+        rivalry: null,
+        grudges: createEmptyGrudges(),
+        dethroneAlertedLeaders: [],
+        rivalryBanner: null,
+        localReactions: {},
         saveTokenUsedThisMatch: [false, false, false, false, false],
         pendingSaveToken: null,
         penaltySaveUsedThisMatch: [0, 0, 0, 0, 0],

@@ -7,12 +7,21 @@ import {
   drawAnimalToken,
   type AnimalArchetypeId,
 } from './animalTokens';
+import {
+  drawMarvelHeroGroundAura,
+  drawMarvelHeroToken,
+  MARVEL_HERO_TOKENS,
+  MARVEL_MIX_BY_SEAT,
+  type MarvelHeroArchetypeId,
+} from './marvelTokens';
 
 export type { AnimalArchetypeId } from './animalTokens';
 export { ANIMAL_TOKENS, drawAnimalGroundAura } from './animalTokens';
+export type { MarvelHeroArchetypeId } from './marvelTokens';
+export { MARVEL_HERO_TOKENS, drawMarvelHeroGroundAura } from './marvelTokens';
 
-export type CharacterArchetypeId = Exclude<TokenStyleId, 'default' | 'squad_mix' | 'animal_mix'>;
-export type HumanCharacterId = Exclude<CharacterArchetypeId, AnimalArchetypeId>;
+export type CharacterArchetypeId = Exclude<TokenStyleId, 'default' | 'hero_mix' | 'squad_mix' | 'animal_mix'>;
+export type HumanCharacterId = Exclude<CharacterArchetypeId, AnimalArchetypeId | MarvelHeroArchetypeId>;
 export type CharacterGender = 'girl' | 'boy';
 export type CharacterCelebrationKind = 'capture' | 'home_stretch' | 'center_home' | 'bonus';
 
@@ -30,17 +39,31 @@ export function isAnimalCharacter(id: CharacterArchetypeId | TokenStyleId | null
   return typeof id === 'string' && id.startsWith('animal_') && id !== 'animal_mix';
 }
 
+export function isMarvelHeroCharacter(id: CharacterArchetypeId | TokenStyleId | null | undefined): id is MarvelHeroArchetypeId {
+  return typeof id === 'string' && id.startsWith('hero_') && id !== 'hero_mix';
+}
+
 export function getTokenLocomotionMode(
   charId: CharacterArchetypeId | null | undefined,
 ): TokenLocomotionMode {
   if (!charId) return 'skid';
   if (charId === 'animal_cobra') return 'slither';
-  if (charId === 'animal_eagle') return 'fly';
+  if (
+    charId === 'animal_eagle' ||
+    charId === 'hero_iron' ||
+    charId === 'hero_thor' ||
+    charId === 'hero_strange' ||
+    charId === 'hero_scarlet'
+  ) {
+    return 'fly';
+  }
   if (
     charId === 'animal_frog' ||
     charId === 'animal_kangaroo' ||
     charId === 'gymnast' ||
-    charId === 'climber_3d'
+    charId === 'climber_3d' ||
+    charId === 'hero_hulk' ||
+    charId === 'hero_spidey'
   ) {
     return 'jump';
   }
@@ -120,13 +143,17 @@ export const HUMAN_CHARACTER_TOKENS: CharacterTokenMeta[] = [
   },
 ];
 
-export const CHARACTER_TOKENS: CharacterTokenMeta[] = [...HUMAN_CHARACTER_TOKENS, ...ANIMAL_TOKENS];
+export const CHARACTER_TOKENS: CharacterTokenMeta[] = [
+  ...MARVEL_HERO_TOKENS,
+  ...HUMAN_CHARACTER_TOKENS,
+  ...ANIMAL_TOKENS,
+];
 
 export const TOKEN_STYLE_OPTIONS: Array<{
   value: TokenStyleId;
   label: string;
   desc: string;
-  group: 'classic' | 'humans' | 'animals';
+  group: 'classic' | 'marvel' | 'humans' | 'animals';
 }> = [
   {
     value: 'default',
@@ -134,6 +161,18 @@ export const TOKEN_STYLE_OPTIONS: Array<{
     desc: 'Classic polished 3D tokens & original board SFX.',
     group: 'classic',
   },
+  {
+    value: 'hero_mix',
+    label: '🦸 5-Player Marvel Heroes Pack',
+    desc: 'Each seat becomes an iconic Marvel Hero with signature armor, powers & VFX.',
+    group: 'marvel',
+  },
+  ...MARVEL_HERO_TOKENS.map((h) => ({
+    value: h.id as TokenStyleId,
+    label: `${h.emoji} ${h.label}`,
+    desc: `${h.poseSummary} • ${h.soundSummary}`,
+    group: 'marvel' as const,
+  })),
   {
     value: 'squad_mix',
     label: '🌟 5-Player Mix Roster (All Heroes)',
@@ -177,6 +216,10 @@ export function resolveCharacterId(
     return seatOverrides[seatIdx] ?? null;
   }
   if (!style || style === 'default') return null;
+  if (style === 'hero_mix') {
+    const idx = ((seatIdx % MARVEL_MIX_BY_SEAT.length) + MARVEL_MIX_BY_SEAT.length) % MARVEL_MIX_BY_SEAT.length;
+    return MARVEL_MIX_BY_SEAT[idx];
+  }
   if (style === 'squad_mix') {
     const idx = ((seatIdx % SQUAD_MIX_BY_SEAT.length) + SQUAD_MIX_BY_SEAT.length) % SQUAD_MIX_BY_SEAT.length;
     return SQUAD_MIX_BY_SEAT[idx];
@@ -205,7 +248,8 @@ export function pickRandomAiSeatTokenOverrides(
     }
   });
 
-  const allIds = CHARACTER_TOKENS.map((c) => c.id);
+  const preferMarvel = humanStyle === 'hero_mix' || isMarvelHeroCharacter(humanStyle);
+  const allIds = (preferMarvel ? MARVEL_HERO_TOKENS : CHARACTER_TOKENS).map((c) => c.id);
   const pool = allIds.filter((id) => !humanUsed.has(id));
   for (let i = pool.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));
@@ -322,6 +366,30 @@ export function drawCharacterToken(p: DrawParams): void {
     drawAnimalToken({
       gfx,
       charId,
+      colorHex,
+      nowMs,
+      seatIdx,
+      pawnIdx,
+      facing,
+      dirX,
+      dirY,
+      isMovable,
+      isMoving,
+      stepFraction,
+      travelPhase,
+      bounce,
+      flightLift,
+      celebrateProgress,
+      celebrateKind,
+    });
+    return;
+  }
+
+  if (isMarvelHeroCharacter(charId)) {
+    drawMarvelHeroToken({
+      gfx,
+      charId,
+      gender,
       colorHex,
       nowMs,
       seatIdx,

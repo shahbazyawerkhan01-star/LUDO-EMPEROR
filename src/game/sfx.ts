@@ -957,6 +957,76 @@ class SfxManager {
         this.playNoiseEnv(ctx, now, 0.03 * durScale, 'bandpass', 2200, 3100, 2.0, vol * 0.42);
         break;
       }
+      case 'hero_iron': {
+        // Thruster plasma pulse + armored servo hum
+        this.playNoiseEnv(ctx, now, 0.075 * durScale, 'bandpass', isGirl ? 1650 : 1200, isGirl ? 2600 : 1950, 2.0, vol * 0.8);
+        this.playToneEnv(ctx, 'sawtooth', now, 0.055 * durScale, isGirl ? 620 : 480, isGirl ? 880 : 690, vol * 0.55);
+        break;
+      }
+      case 'hero_cap': {
+        // Heroic boot stride + metallic vibranium shield chime accent on step 0
+        this.playToneEnv(ctx, 'triangle', now, 0.045 * durScale, 210, 88, vol * 0.8);
+        if (stepIndex === 0) {
+          this.playToneEnv(ctx, 'sine', now, 0.09, 1180, 1140, vol * 0.65);
+        }
+        break;
+      }
+      case 'hero_thor': {
+        // Crackling lightning arc + deep thunder rumble
+        this.playNoiseEnv(ctx, now, 0.065 * durScale, 'highpass', 2600, 4800, 2.4, vol * 0.72);
+        if (stepIndex % 2 === 0) {
+          this.playToneEnv(ctx, 'sine', now, 0.08 * durScale, 150, 56, vol * 0.85);
+        }
+        break;
+      }
+      case 'hero_hulk': {
+        // Heavy seismic green smash leap/stomp
+        this.playToneEnv(ctx, 'sine', now, 0.095 * durScale, 128, 40, vol * 1.0);
+        this.playNoiseEnv(ctx, now, 0.065 * durScale, 'lowpass', 460, 140, 1.1, vol * 0.85);
+        break;
+      }
+      case 'hero_spidey': {
+        // Snappy thwip web-line + agile acrobatic flip whoosh
+        if (stepIndex % 2 === 0) {
+          this.playNoiseEnv(ctx, now, 0.036 * durScale, 'bandpass', 2800, 5200, 3.0, vol * 0.85);
+          this.playToneEnv(ctx, 'triangle', now, 0.032 * durScale, 920, 480, vol * 0.55);
+        } else {
+          this.playNoiseEnv(ctx, now, 0.045 * durScale, 'bandpass', 1500, 2600, 1.8, vol * 0.6);
+        }
+        break;
+      }
+      case 'hero_panther': {
+        // Vibranium kinetic hum + crisp stealth claw slice
+        this.playNoiseEnv(ctx, now, 0.042 * durScale, 'bandpass', 2400, 4400, 2.6, vol * 0.78);
+        this.playToneEnv(ctx, 'sine', now, 0.055 * durScale, 420, 220, vol * 0.62);
+        break;
+      }
+      case 'hero_widow': {
+        // Sleek tactical stride + electric Widow's Bite spark
+        this.playNoiseEnv(ctx, now, 0.035 * durScale, 'highpass', 2400, 3600, 2.4, vol * 0.65);
+        this.playToneEnv(ctx, 'sawtooth', now, 0.038 * durScale, 1320, 880, vol * 0.45);
+        break;
+      }
+      case 'hero_strange': {
+        // Crystalline golden Eldritch mandala chime
+        const f = stepIndex % 2 === 0 ? 1046.5 : 1318.5;
+        this.playToneEnv(ctx, 'sine', now, 0.08 * durScale, f, f * 1.04, vol * 0.68);
+        this.playToneEnv(ctx, 'triangle', now + 0.01, 0.06 * durScale, f * 1.5, f * 1.52, vol * 0.32);
+        break;
+      }
+      case 'hero_scarlet': {
+        // Crimson Chaos Magic harmonic swell
+        const f = isGirl ? 622.25 : 493.88;
+        this.playToneEnv(ctx, 'sine', now, 0.078 * durScale, f, f * 1.12, vol * 0.66);
+        this.playNoiseEnv(ctx, now, 0.055 * durScale, 'bandpass', 1100, 1900, 2.2, vol * 0.35);
+        break;
+      }
+      case 'hero_wolverine': {
+        // Sharp metallic SNIKT blade tap + feral rush
+        this.playToneEnv(ctx, 'triangle', now, 0.045 * durScale, 1950, 2450, vol * 0.68);
+        this.playNoiseEnv(ctx, now, 0.042 * durScale, 'bandpass', 2200, 4200, 2.8, vol * 0.76);
+        break;
+      }
     }
   }
 
@@ -1063,6 +1133,69 @@ class SfxManager {
       case 'strongman': {
         this.playToneEnv(ctx, 'sine', now, 0.22, isGirl ? 185 : 130, isGirl ? 68 : 42, vol * 0.95);
         this.playToneEnv(ctx, 'triangle', now + 0.04, 0.18, isGirl ? 1120 : 880, isGirl ? 1090 : 860, vol * 0.45);
+        break;
+      }
+      case 'hero_iron': {
+        // Charging whine into twin plasma repulsor blast
+        this.playToneEnv(ctx, 'sine', now, 0.14, 420, 1680, vol * 0.82);
+        this.playNoiseEnv(ctx, now + 0.1, 0.16, 'bandpass', 1400, 3400, 1.8, vol * 0.92);
+        break;
+      }
+      case 'hero_cap': {
+        // Resonant vibranium shield ricochet ring
+        this.playToneEnv(ctx, 'triangle', now, 0.22, 1240, 1180, vol * 0.85);
+        this.playToneEnv(ctx, 'sine', now + 0.04, 0.18, 620, 590, vol * 0.62);
+        break;
+      }
+      case 'hero_thor': {
+        // Mjolnir thunder strike
+        this.playNoiseEnv(ctx, now, 0.2, 'bandpass', 1800, 420, 1.4, vol * 0.95);
+        this.playToneEnv(ctx, 'sawtooth', now, 0.24, 180, 48, vol * 0.85);
+        break;
+      }
+      case 'hero_hulk': {
+        // Colossal Hulk Smash impact
+        this.playToneEnv(ctx, 'sine', now, 0.28, 145, 36, vol * 1.0);
+        this.playNoiseEnv(ctx, now, 0.18, 'lowpass', 720, 150, 1.0, vol * 0.92);
+        break;
+      }
+      case 'hero_spidey': {
+        // Twin web-shooter thwip + zip
+        this.playNoiseEnv(ctx, now, 0.07, 'bandpass', 2600, 5200, 2.8, vol * 0.95);
+        this.playToneEnv(ctx, 'triangle', now + 0.05, 0.12, 760, 1180, vol * 0.68);
+        break;
+      }
+      case 'hero_panther': {
+        // Kinetic vibranium pulse boom
+        this.playToneEnv(ctx, 'sine', now, 0.2, 320, 95, vol * 0.88);
+        this.playNoiseEnv(ctx, now + 0.03, 0.11, 'bandpass', 2200, 4400, 2.4, vol * 0.82);
+        break;
+      }
+      case 'hero_widow': {
+        // Widow's Bite electric snap
+        this.playToneEnv(ctx, 'sawtooth', now, 0.14, 1560, 740, vol * 0.72);
+        this.playNoiseEnv(ctx, now, 0.1, 'highpass', 2800, 5200, 2.6, vol * 0.84);
+        break;
+      }
+      case 'hero_strange': {
+        // Mystical Eldritch mandala chord
+        [783.99, 987.77, 1318.51].forEach((f, i) => {
+          this.playToneEnv(ctx, 'sine', now + i * 0.045, 0.22, f, f * 1.02, vol * 0.65);
+        });
+        break;
+      }
+      case 'hero_scarlet': {
+        // Chaos Magic resonance swell
+        [523.25, 659.25, 830.61].forEach((f, i) => {
+          this.playToneEnv(ctx, 'triangle', now + i * 0.04, 0.22, f * 0.96, f * 1.05, vol * 0.62);
+        });
+        break;
+      }
+      case 'hero_wolverine': {
+        // Signature metallic SNIKT!
+        this.playToneEnv(ctx, 'triangle', now, 0.12, 1850, 2950, vol * 0.86);
+        this.playToneEnv(ctx, 'sine', now + 0.03, 0.14, 2400, 3200, vol * 0.65);
+        this.playNoiseEnv(ctx, now, 0.09, 'highpass', 3200, 5600, 3.0, vol * 0.78);
         break;
       }
     }
@@ -1461,6 +1594,70 @@ class SfxManager {
     });
   }
 
+  public playFireworkBurst(scale = 1): void {
+    if (this.sfxVolume <= 0.001) return;
+    const nowMs = Date.now();
+    const prev = this.lastPlayed.get('firework_burst') || 0;
+    if (nowMs - prev < 110) return;
+    this.lastPlayed.set('firework_burst', nowMs);
+
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const clamped = Math.max(0.5, Math.min(1.35, scale));
+    const vol = Math.min(0.32, this.sfxVolume * 0.24 * clamped);
+    if (vol <= 0.002) return;
+
+    const t0 = ctx.currentTime;
+    // Deep aerial shell thump + filtered burst crackle + high sparkle fizz
+    this.playToneEnv(ctx, 'sine', t0, 0.14, 150, 42, vol * 0.95);
+    this.playNoiseEnv(ctx, t0, 0.22, 'bandpass', 1850, 460, 1.4, vol * 0.85);
+    this.playNoiseEnv(ctx, t0 + 0.04, 0.26, 'highpass', 3200, 6200, 1.8, vol * 0.42);
+  }
+
+  public playVictoryCelebration(): void {
+    if (this.sfxVolume <= 0.001) return;
+    const nowMs = Date.now();
+    const prev = this.lastPlayed.get('victory_celebration') || 0;
+    if (nowMs - prev < 2500) return;
+    this.lastPlayed.set('victory_celebration', nowMs);
+
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const baseVol = Math.min(0.34, this.sfxVolume * 0.28);
+    if (baseVol <= 0.002) return;
+
+    this.stopSfxId('heartbeat');
+    const t0 = ctx.currentTime;
+
+    // 1. Confetti cannon pop at t=0 synced with the initial PixiJS confetti & firework burst
+    this.playToneEnv(ctx, 'sine', t0, 0.16, 175, 48, baseVol * 0.9);
+    this.playNoiseEnv(ctx, t0, 0.24, 'bandpass', 2200, 820, 1.3, baseVol * 0.85);
+
+    // 2. Triumphant C-Major brass/chime fanfare progression
+    const fanfareNotes: Array<{ f: number; delay: number; dur: number; type: OscillatorType; gain: number }> = [
+      { f: 523.25, delay: 0.0, dur: 0.22, type: 'triangle', gain: baseVol * 0.72 },
+      { f: 659.25, delay: 0.09, dur: 0.22, type: 'triangle', gain: baseVol * 0.76 },
+      { f: 783.99, delay: 0.18, dur: 0.24, type: 'triangle', gain: baseVol * 0.82 },
+      { f: 1046.5, delay: 0.28, dur: 0.65, type: 'triangle', gain: baseVol * 0.92 },
+      // Warm sustained victory harmony chord
+      { f: 392.0, delay: 0.28, dur: 0.72, type: 'sine', gain: baseVol * 0.48 },
+      { f: 523.25, delay: 0.28, dur: 0.75, type: 'sine', gain: baseVol * 0.56 },
+      { f: 659.25, delay: 0.28, dur: 0.75, type: 'sine', gain: baseVol * 0.52 },
+      { f: 783.99, delay: 0.28, dur: 0.78, type: 'sine', gain: baseVol * 0.48 },
+    ];
+    for (const n of fanfareNotes) {
+      this.playToneEnv(ctx, n.type, t0 + n.delay, n.dur, n.f, n.f * 1.003, n.gain);
+    }
+
+    // 3. Confetti & firework high-register sparkle bells
+    const sparkles = [1567.98, 2093.0, 2637.02, 3135.96];
+    sparkles.forEach((hz, idx) => {
+      this.playToneEnv(ctx, 'sine', t0 + 0.34 + idx * 0.085, 0.28, hz, hz * 1.01, baseVol * 0.26);
+    });
+  }
+
   public async setCustomMusicFile(file: File): Promise<boolean> {
     try {
       const ctx = this.ensureContext();
@@ -1660,10 +1857,47 @@ class SfxManager {
   }
 
   private mapTtsLangCode(lang: string): string {
-    const base = (lang || 'en').trim();
-    if (base === 'zh') return 'zh-CN';
-    if (base === 'fa') return 'ar';
-    return base || 'en';
+    const base = (lang || 'en').trim().toLowerCase().split(/[-_]/)[0];
+    const bcpMap: Record<string, string> = {
+      en: 'en-US',
+      zh: 'zh-CN',
+      hi: 'hi-IN',
+      es: 'es-MX',
+      fr: 'fr-FR',
+      ar: 'ar-EG',
+      bn: 'bn-BD',
+      pt: 'pt-BR',
+      ru: 'ru-RU',
+      ur: 'ur-PK',
+      id: 'id-ID',
+      de: 'de-DE',
+      ja: 'ja-JP',
+      tr: 'tr-TR',
+      vi: 'vi-VN',
+      ko: 'ko-KR',
+      it: 'it-IT',
+      fa: 'fa-IR',
+      ta: 'ta-IN',
+      te: 'te-IN',
+    };
+    return bcpMap[base] || base || 'en-US';
+  }
+
+  private pickBrowserSpeechVoice(bcpLang: string, gender: 'male' | 'female'): SpeechSynthesisVoice | null {
+    try {
+      if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
+      const voices = window.speechSynthesis.getVoices?.() || [];
+      if (!voices.length) return null;
+      const prefix = bcpLang.toLowerCase().split('-')[0];
+      const langMatches = voices.filter((v) => v.lang.toLowerCase().startsWith(prefix));
+      const pool = langMatches.length > 0 ? langMatches : voices;
+      const femaleRe = /female|woman|aria|jenny|sonia|zira|sara|salma|zariyah|swara|gul|uzma|dalia|elvira|denise|xiaoxiao|nanami|sunhi|elsa|emel|dilara|francisca|svetlana|katja|amala|gadis|pallavi|shruti|nabanita|hoaimy/i;
+      const maleRe = /\bmale\b|man|andrew|guy|ryan|david|mark|daniel|madhur|salman|asad|jorge|alvaro|henri|shakir|hamed|antonio|dmitry|ardi|conrad|keita|ahmet|namminh|injoon|diego|farid|valluvar|mohan|pradeep|yunjian|yunxi/i;
+      const preferred = pool.find((v) => (gender === 'female' ? femaleRe.test(v.name) : maleRe.test(v.name)));
+      return preferred || langMatches[0] || null;
+    } catch {
+      return null;
+    }
   }
 
   private async playQueuedSpeech(item: {
@@ -1773,8 +2007,8 @@ class SfxManager {
       if (staticOk || ended || runId !== this.speechRunId) return;
     }
 
-    // 2. Cached & rate-limited server /api/tts endpoint
-    const proxyUrl = `/api/tts?text=${encodeURIComponent(item.clean)}&lang=${encodeURIComponent(item.lang)}`;
+    // 2. Cached & rate-limited server /api/tts endpoint (neural male/female native voices)
+    const proxyUrl = `/api/tts?text=${encodeURIComponent(item.clean)}&lang=${encodeURIComponent(item.lang)}&gender=${encodeURIComponent(item.gender)}&seat=${encodeURIComponent(String(item.seatIdx))}`;
     const proxyOk = await tryAudioUrl(proxyUrl);
     if (proxyOk || ended || runId !== this.speechRunId) return;
 
@@ -1801,10 +2035,13 @@ class SfxManager {
         } catch {}
         const u = new SpeechSynthesisUtterance(item.clean);
         this.activeUtterance = u;
-        u.lang = this.mapTtsLangCode(item.lang);
+        const bcpLang = this.mapTtsLangCode(item.lang);
+        u.lang = bcpLang;
+        const matchedVoice = this.pickBrowserSpeechVoice(bcpLang, item.gender);
+        if (matchedVoice) u.voice = matchedVoice;
         u.volume = this.getEffectiveTtsVolume(item.isAi);
-        u.pitch = item.gender === 'female' ? 1.12 : 0.96 + (item.seatIdx % 3) * 0.03;
-        u.rate = 1.0;
+        u.pitch = item.gender === 'female' ? 1.12 : 0.94 + (item.seatIdx % 3) * 0.03;
+        u.rate = 1.02;
 
         let synthStarted = false;
         let synthEnded = false;

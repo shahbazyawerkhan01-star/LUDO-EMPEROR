@@ -13,9 +13,11 @@ import {
   checkSevenRollConditions,
   cloneDefaultPlayers,
   COLORED_PATH_START_POS,
+  createEmptyGrudges,
   createInitialPawns,
   createInitialPlayerStats,
   createSeededRng,
+  decrementSeatGrudge,
   evaluateCaptureObligation,
   evaluateRivalryState,
   executePawnMove,
@@ -31,6 +33,7 @@ import {
   hexToRgb,
   isMovePartOfCaptureSequence,
   pickBestAIMove,
+  recordCaptureGrudge,
   resolvePawnTapMove,
   resolveSeatDicePalette,
   rollDicePair,
@@ -38,6 +41,12 @@ import {
   shouldPromptGulChoice,
   VALID_ENVIRONMENT_IDS,
 } from '../src/game/rules';
+import {
+  getRivalryCalloutLine,
+  pickRivalryCalloutIndex,
+  removeHahahaOnly,
+  RIVALRY_CALLOUTS,
+} from '../src/game/banter';
 import { validateMatchResultsInput } from '../server/supabaseRecords';
 import { MUSIC_TRACKS } from '../src/game/sfx';
 import {
@@ -1419,7 +1428,139 @@ test('Missed-Capture Penalty Protection keeps newcomer warning for first 3 match
   useGameStore.getState().exitMatchToMenu();
 });
 
+test('5-seat Grudge helpers, active-seat evaluateRivalryState, and RIVALRY_CALLOUTS', () => {
+  const grudges = createEmptyGrudges();
+  assert.equal(grudges.length, 5);
+  assert.deepEqual(grudges, [null, null, null, null, null]);
 
+  // Seat 4 captures Seat 2 -> Seat 2 holds grudge against Seat 4 for 6 turns
+  const res1 = recordCaptureGrudge(grudges, 4, 2);
+  assert.equal(res1.revengeHit, false);
+  assert.deepEqual(grudges[2], { targetIdx: 4, turnsLeft: 6 });
 
+  // Seat 2 gets revenge on Seat 4 -> returns revengeHit: true, clears Seat 2 grudge, sets Seat 4 grudge
+  const res2 = recordCaptureGrudge(grudges, 2, 4);
+  assert.equal(res2.revengeHit, true);
+  assert.equal(grudges[2], null);
+  assert.deepEqual(grudges[4], { targetIdx: 2, turnsLeft: 6 });
 
+  // Decrement 6 times clears Seat 4's grudge
+  for (let i = 0; i < 5; i++) {
+    decrementSeatGrudge(grudges, 4);
+    assert.ok(grudges[4]);
+  }
+  decrementSeatGrudge(grudges, 4);
+  assert.equal(grudges[4], null);
 
+  // evaluateRivalryState respects active mask across 5 seats
+  const pawns = createInitialPawns();
+  pawns[4][0] = { status: 'finished', pos: CENTER_HOME_POS };
+  pawns[4][1] = { status: 'finished', pos: CENTER_HOME_POS };
+  pawns[4][2] = { status: 'finished', pos: CENTER_HOME_POS };
+  pawns[1][0] = { status: 'on-path', pos: 20 };
+  const withSeat4Active = evaluateRivalryState(pawns, -1, [true, true, true, true, true]);
+  assert.equal(withSeat4Active.leaderIdx, 4);
+  assert.equal(withSeat4Active.tier, 'dethrone');
+
+  const withSeat4Inactive = evaluateRivalryState(pawns, -1, [true, true, true, true, false]);
+  assert.equal(withSeat4Inactive.leaderIdx, 1);
+
+  // RIVALRY_CALLOUTS, sanitizer, index picker, and both overloads
+  assert.ok(RIVALRY_CALLOUTS.Strategist.dethrone_alert.length >= 2);
+  assert.equal(removeHahahaOnly('Watch out hahaha {target}!'), 'Watch out {target}!');
+  const idx = pickRivalryCalloutIndex('Rival', 'leader_hit');
+  assert.ok(idx >= 0 && idx < RIVALRY_CALLOUTS.Rival.leader_hit.length);
+  const linePos = getRivalryCalloutLine('Strategist', 'dethrone_alert', 'Zoi', 78, 0);
+  const lineObj = getRivalryCalloutLine({
+    personality: 'Strategist',
+    kind: 'dethrone_alert',
+    targetName: 'Zoi',
+    leaderPct: 78,
+    seedIdx: 0,
+  });
+  assert.equal(linePos, lineObj);
+  assert.ok(linePos.includes('Zoi') && linePos.includes('78'));
+});
+
+test('Store emits rivalryBanner, deduplicates dethroneAlertedLeaders, and cleans up on reset/destroy', () => {
+  const st0 = useGameStore.getState();
+  st0.startLocalMatch(false);
+  assert.equal(useGameStore.getState().rivalryBanner, null);
+  assert.deepEqual(useGameStore.getState().dethroneAlertedLeaders, []);
+
+  // Simulate synced online rivalry event (leader_hit) populating banner + observer reactions
+  useGameStore.setState({ isOnline: true, gameStarted: true, matchOver: false });
+  useGameStore.getState().playSyncedRivalryEvent({
+    kind: 'leader_hit',
+    actorSeat: 3,
+    targetSeat: 1,
+    leaderPct: 62,
+    seedIdx: 0,
+  });
+  const banner = useGameStore.getState().rivalryBanner;
+  assert.ok(banner);
+  assert.equal(banner.kind, 'leader_hit');
+  assert.equal(banner.icon, '🎯');
+  assert.ok(banner.title.startsWith('LEADER DETHRONED • '));
+
+  // Verify scene destroy handler cleanup (setSceneHandlers({})) clears transient banner & reactions
+  useGameStore.getState().setSceneHandlers({});
+  assert.equal(useGameStore.getState().rivalryBanner, null);
+  assert.deepEqual(useGameStore.getState().localReactions, {});
+
+  useGameStore.setState({ isOnline: false });
+  useGameStore.getState().exitMatchToMenu();
+});
+
+test('All 20 Gen-Z dialogue packs contain 10 authentic lines per event with male/female inflection and zero canned laughs', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const { AI_EVENT_LINE_COUNT, getAILine } = await import('../src/game/banter');
+
+  assert.equal(AI_EVENT_LINE_COUNT, 10);
+
+  const langs = [
+    'en', 'zh', 'hi', 'es', 'fr', 'ar', 'bn', 'pt', 'ru', 'ur',
+    'id', 'de', 'ja', 'tr', 'vi', 'ko', 'it', 'fa', 'ta', 'te',
+  ];
+  const events = [
+    'turn', 'roll', 'lucky_roll', 'lucky7', 'capture', 'captured',
+    'pawn_home', 'home_stretch', 'penalty', 'win', 'loss', 'banter',
+  ] as const;
+  const bannedLaugh = /(hahaha|jajaja|هههه|هاهاها|哈哈哈|あはは)/i;
+
+  for (const lang of langs) {
+    const filePath = path.resolve(process.cwd(), 'public', 'dialogues', `${lang}.json`);
+    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    for (const ev of events) {
+      const list = parsed[ev];
+      assert.ok(Array.isArray(list) && list.length === 10, `${lang}.${ev} must have 10 lines`);
+      for (const entry of list) {
+        assert.equal(typeof entry.text, 'string');
+        assert.ok(entry.text.trim().length > 0, `${lang}.${ev} text must be non-empty`);
+        assert.equal(bannedLaugh.test(entry.text), false, `${lang}.${ev} banned laugh in text`);
+        if (entry.male) assert.equal(bannedLaugh.test(entry.male), false);
+        if (entry.female) assert.equal(bannedLaugh.test(entry.female), false);
+      }
+    }
+  }
+
+  // English fallback pack supports all 12 events x 10 lines and zero banned laughs
+  for (const ev of events) {
+    const seen = new Set<string>();
+    for (let i = 0; i < 10; i++) {
+      const line = getAILine('en', ev, i, 'male');
+      assert.ok(line.length > 0);
+      assert.equal(bannedLaugh.test(line), false);
+      seen.add(line);
+    }
+    assert.equal(seen.size, 10, `en.${ev} must have 10 unique lines`);
+  }
+
+  // Gendered entries in Urdu/Arabic/Hindi JSON packs resolve distinctly when male vs female passed
+  const urJson = JSON.parse(
+    fs.readFileSync(path.resolve(process.cwd(), 'public', 'dialogues', 'ur.json'), 'utf8'),
+  );
+  const genderedIdx = urJson.turn.findIndex((e: any) => e.male && e.female && e.male !== e.female);
+  assert.ok(genderedIdx >= 0, 'ur.json turn should contain gendered male/female phrasing');
+});

@@ -1110,7 +1110,7 @@ test('Binary ludo:voice enforces 80KB limit & server duration, and server syncs 
     assert.equal(hostAiLines[0].seatIdx, guestAiLines[0].seatIdx);
     assert.equal(hostAiLines[0].event, guestAiLines[0].event);
     assert.equal(hostAiLines[0].lineIdx, guestAiLines[0].lineIdx);
-    assert.ok(hostAiLines[0].lineIdx >= 0 && hostAiLines[0].lineIdx < 5);
+    assert.ok(hostAiLines[0].lineIdx >= 0 && hostAiLines[0].lineIdx < 10);
     assert.equal((hostAiLines[0] as any).text, undefined);
   } finally {
     hostSock?.disconnect();

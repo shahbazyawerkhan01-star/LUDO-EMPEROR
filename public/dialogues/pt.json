@@ -1,1 +1,146 @@
-{"turn":["Hahaha! Olhem e aprendam, vem pura mágica por aí! 😂✨","Saiam da minha frente! É a minha vez e ninguém está a salvo! 😡🔥","Minha vez! Hora de tirar um número alto e liderar! 🎉🚀","Lá vem a minha jogada de mestre! Segurem-se! 😏🎲","O destino está nos dados! Vamos ver o que acontece! ⚡🎲"],"roll":["Hahaha! Vem cá meu seis querido, estou te chamando! 😂🎲","Se não sair um seis agora eu vou explodir de raiva! 😡💥","Dados rolando com fé! Que venha um número gigante! 🎉✨","Prestem atenção nesta rolagem! Vocês não estão prontos! 😏🔥","Jogada decisiva! Isso vai mudar o jogo todo! ⚡🎲"],"lucky_roll":["Hahaha! Seis duplo! Sorte imbatível e espetacular! 😂💥","Bum! Seis duplo! Preparem-se para a destruição total! 😡⚔️","Sim! Seis no tabuleiro e mais uma vez para mim! 🎉🔥","Deixem falar, os dados só amam quem joga de verdade! 😏🚀","Rolagem real! Números dignos de uma coroa! 👑⚡"],"capture":["Hahaha! Mandei você direto para casa! Tchauzinho! 😂👋","Ousou cruzar meu caminho? Pague o preço! Nocaute! 😡💥","Alvo eliminado com sucesso! De volta para a base! 🎉🔥","Nada pessoal, são apenas negócios no Ludo! Mais sorte depois! 😏🎯","Pá! Peça eliminada! Pode chorar à vontade! ⚡💀"],"captured":["Ah não brinca! Quem me ataca com tanta maldade assim! 😂💔","Como você ousa tocar na minha peça! Você vai pagar caro! 😡🔥","Minha vingança será implacável, guarde minhas palavras! ⚔️👿","Aproveite enquanto dura! Meu contra-ataque será feroz! 😏🚀","Que azar terrível! Logo na porta de casa! 😭⚡"],"lucky7":["Hahaha! A Regra do 7 me salvou a vida! Incrível! 😂🎲","Pensaram que eu estava preso? O Sete da Sorte traz a fúria! 😡⚡","Mágica do Sete da Sorte! Seis duplo milagroso! 🎉✨","Ninguém vence o destino! O Sete sempre comanda! 😏🔥","Explosão total! O Sete da Sorte virou o tabuleiro inteiro! 💥🚀"],"home_stretch":["Hahaha! Olhem o meu tapete vermelho para a vitória! Abram caminho! 😂🚀","Nem pensem em encostar na minha peça aqui! Para trás! 😡🔥","Reta final! Apenas a poucos centímetros do triunfo! 🏁✨","Vocês ficaram tão para trás! Vejo vocês no pódio! 😏👑","O coração está acelerado! Só mais um número para vencer! 💓🎲"],"pawn_home":["Hahaha! Peça guardada no ninho! Tente tocar agora! 😂💪","Isso aí! Uma peça garantida, agora vou varrer o resto! 😡🔥","Sã e salva em casa! Mais uma peça no objetivo! 🎉🏠","Precisão milimétrica! Entrada triunfal como realeza! 😏👑","Que alívio imenso! O troféu está quase nas minhas mãos! ✨🎯"],"win":["Hahaha! Eu sou o Imperador Supremo do Ludo! Curvemse! 😂🎉","Eu avisei que ninguém tinha nível para me vencer! Vitória! 🔥🥇","Os campeões celebram! A coroa de ouro é minha! 👑🏆","Já perderam? Vão treinando para a próxima partida! 😏🚀","Aula histórica de jogo! Domínio absoluto no tabuleiro! 💥⭐"],"loss":["Hahaha! Muito bem jogado! Até os imperadores tiram férias! 😂🎲","Aproveitem a vitória por enquanto! A revanche será dura! 😡⚔️","Partida sensacional e eletrizante! Parabéns ao vencedor! 👏🤝","Pura sorte de iniciante! Vamos jogar outra se tiverem coragem! 😏🔥","Os dados me traíram no finalzinho! Que grande batalha! 💔⚡"],"banter":["Adoro essa bagunça, mas convenhamos: quem manda sou eu! 😂🎲","Joguem com atenção! Um erro e mando vocês para fora! 😡🔥","Energia do Ludo Dethroned! O clima está pegando fogo! 🚀👑","Por que tanta demora? Joguem os dados logo! 😏⏳","A emoção só aumenta! Qualquer um ainda pode surpreender! ⚡✨"]}
+{
+  "turn": [
+    { "text": "Bora galera, olha eu cozinhando nessa rodada! 🔥🎲", "roman": "Bora galera, olha eu cozinhando!" },
+    { "text": "Sai da frente que o modo protagonista foi ativado! ⚡✨", "roman": "Modo protagonista ativado!" },
+    { "text": "Foco total — vou virar esse tabuleiro de cabeça pra baixo! 😎🎯", "roman": "Vou virar esse tabuleiro!" },
+    { "text": "Estou pronto demais pra amassar todo mundo agora! 🚀🔥", "male": "Estou pronto demais pra amassar todo mundo agora! 🚀🔥", "female": "Estou pronta demais pra amassar todo mundo agora! 🚀🔥", "roman": "Pronto/Pronta pra amassar!" },
+    { "text": "Segura a emoção que essa jogada vai viralizar! 😏🎲", "roman": "Essa jogada vai viralizar!" },
+    { "text": "Sem estresse, só aura. Presta atenção nesse turno! 👑✨", "roman": "Sem estresse, so aura!" },
+    { "text": "Chegou a minha vez, ninguém tá seguro na mesa! 💥⚡", "roman": "Ninguem ta seguro na mesa!" },
+    { "text": "Não pisca agora não, vem pedrada por aí! 👀🔥", "roman": "Nao pisca agora nao!" },
+    { "text": "Só energia boa — bora ver o que o dado manda! ✨🎲", "roman": "Bora ver o que o dado manda!" },
+    { "text": "Chefe na área, hora de colocar ordem na casa! 😜🚀", "male": "Chefe na área, hora de colocar ordem na casa! 😜🚀", "female": "Chefa na área, hora de colocar ordem na casa! 😜🚀", "roman": "Chefe/Chefa na area!" }
+  ],
+  "roll": [
+    { "text": "Manda um seis caprichado aí dadinho, na moral! 🙏🎲", "roman": "Manda um seis na moral!" },
+    { "text": "Se cair um agora eu vou coringar ao vivo! 😭💥", "roman": "Eu vou coringar ao vivo!" },
+    { "text": "Bora dado, solta um número absurdo pra nós! ⚡✨", "roman": "Solta um numero absurdo!" },
+    { "text": "Torçam por um seis aí, o jogo inteiro depende disso! 🔥🎲", "roman": "Torcam por um seis!" },
+    { "text": "Olha essa rolagem — alguém vai chorar já já! 😏🎯", "roman": "Alguem vai chorar ja ja!" },
+    { "text": "Não me abandona agora não dado, tô contando contigo! 😬🎲", "roman": "Nao me abandona agora nao!" },
+    { "text": "Jogando com armadura de protagonista — vai! 🚀🔥", "roman": "Armadura de protagonista!" },
+    { "text": "Cai um seis e eu toco o terror nesse tabuleiro! 🎯⚡", "roman": "Eu toco o terror!" },
+    { "text": "Vamos ver de qual é a da sorte hoje! ✨😎", "roman": "De qual e a da sorte hoje!" },
+    { "text": "Manifestando duplo seis sem medo nenhum! 💥🎲", "roman": "Manifestando duplo seis!" }
+  ],
+  "lucky_roll": [
+    { "text": "Que isso cara, duplo seis?! Sorte absurda demais! 🔥💥", "roman": "Que isso, duplo seis?!" },
+    { "text": "W nos dados! Hoje o RNG tá no meu bolso! 😎🚀", "roman": "O RNG ta no meu bolso!" },
+    { "text": "Bum! Duplo seis e mais um turno grátis pra conta! ⚔️🔥", "roman": "Mais um turno gratis!" },
+    { "text": "Fácil demais quando o dado colabora assim! 😏🎲", "roman": "Facil demais!" },
+    { "text": "Dois seis seguidos?! Chamaram o VAR ou pode seguir?! ⚡👑", "roman": "Chamaram o VAR?!" },
+    { "text": "Sorte nível deus ligada — nem tentem acompanhar! 🎉🔥", "roman": "Sorte nivel deus!" },
+    { "text": "Os invejosos travaram vendo essa chuva de seis! 😜💥", "roman": "Chuva de seis!" },
+    { "text": "Modo turbo ligado! Segura que eu tô voando! 🚀✨", "roman": "Modo turbo ligado!" },
+    { "text": "Rolagem de respeito, digna de campeão! 👑🎲", "roman": "Rolagem de respeito!" },
+    { "text": "Que delícia de jogada, bora manter o ritmo! 🔥😎", "roman": "Que delicia de jogada!" }
+  ],
+  "lucky7": [
+    { "text": "O Sete da Sorte salvou meu game inteiro! Monstro! 🙌🎲", "roman": "O Sete salvou meu game!" },
+    { "text": "Acharam que eu tava preso? O 7 virou tudo! 🔥⚡", "male": "Acharam que eu tava preso? O 7 virou tudo! 🔥⚡", "female": "Acharam que eu tava presa? O 7 virou tudo! 🔥⚡", "roman": "Acharam que eu tava preso/presa?" },
+    { "text": "Que bênção esse 7! Duplo seis direto do céu! ✨🚀", "roman": "Duplo seis direto do ceu!" },
+    { "text": "Virada épica começa agora graças ao Sete! 😏💥", "roman": "Virada epica comeca agora!" },
+    { "text": "O Sete nunca falha na hora do aperto! 🎯🔥", "roman": "O Sete nunca falha!" },
+    { "text": "Zero desespero, o Sete sempre dá um jeito! 😎🎲", "roman": "Zero desespero!" },
+    { "text": "Resgate de emergência concluído! Hora de cobrar! ⚡👑", "roman": "Hora de cobrar!" },
+    { "text": "Reviravolta de cinema com esse Sete abençoado! 💥✨", "roman": "Reviravolta de cinema!" },
+    { "text": "Ganhei asas agora — se cuidem aí na frente! 🚀😤", "roman": "Ganhei asas agora!" },
+    { "text": "Quando o jogo quer te ajudar, até o 7 faz milagre! 🎲🔥", "roman": "Ate o 7 faz milagre!" }
+  ],
+  "capture": [
+    { "text": "Volta pro lobby, parceiro! Bom descanso lá! 💀👋", "roman": "Volta pro lobby, parceiro!" },
+    { "text": "Dormiu no ponto — direto pra base! 📸💥", "roman": "Dormiu no ponto!" },
+    { "text": "Mal aí mano, mas essa peça tava pedindo! 😏🎯", "roman": "Mal ai mano!" },
+    { "text": "Tchau brigado! Nos vemos quando tirar outro seis! 👋😜", "roman": "Tchau brigado!" },
+    { "text": "Sniper cirúrgico! Peça deletada do mapa! 🎯😎", "roman": "Sniper cirurgico!" },
+    { "text": "Aqui não é área segura não, vaza! 🚫💥", "roman": "Aqui nao e area segura!" },
+    { "text": "Arruma as malas que você vai voltar pro início! 🧳👋", "roman": "Arruma as malas!" },
+    { "text": "Nada pessoal pô, é a lei da selva no Ludo! 🔥🎯", "roman": "Lei da selva no Ludo!" },
+    { "text": "Chora na cama que é lugar quente! Que pancada! ⚡💀", "roman": "Que pancada!" },
+    { "text": "Botão de reset apertado com sucesso! Próximo?! 🚀😈", "roman": "Botao de reset apertado!" }
+  ],
+  "captured": [
+    { "text": "Que sacanagem foi essa?! Cadê o coração?! 😭💔", "roman": "Que sacanagem foi essa?!" },
+    { "text": "Logo na porta da minha casa você me derruba?! 😡🔥", "roman": "Logo na porta de casa?!" },
+    { "text": "Beleza então, entrou oficialmente pra lista negra! 📝⚔️", "roman": "Entrou pra lista negra!" },
+    { "text": "Comemora agora, que o troco vem com juros! 💥😠", "roman": "O troco vem com juros!" },
+    { "text": "Por que todo mundo tá me focando igual chefe final?! 😩🎯", "roman": "Todo mundo me focando!" },
+    { "text": "Essa doeu na alma, vou nem mentir! 💔😫", "roman": "Essa doeu na alma!" },
+    { "text": "Modo vilão desbloqueado — protejam suas peças! 👿🔥", "male": "Modo vilão desbloqueado — protejam suas peças! 👿🔥", "female": "Modo vilã desbloqueado — protejam suas peças! 👿🔥", "roman": "Modo vilao/vila desbloqueado!" },
+    { "text": "Aproveita o gostinho, meu contra-ataque vai doer! 😏🚀", "roman": "Meu contra-ataque vai doer!" },
+    { "text": "De boa, leão ferido volta ainda mais bravo! 🔥🦁", "male": "De boa, leão ferido volta ainda mais bravo! 🔥🦁", "female": "De boa, leoa ferida volta ainda mais brava! 🔥🦁", "roman": "Volta ainda mais bravo/brava!" },
+    { "text": "Conta suas rodadas, a vingança tá chegando! ⚡😤", "roman": "A vinganca ta chegando!" }
+  ],
+  "pawn_home": [
+    { "text": "Uma garantida no ninho! Tenta encostar agora! 🏠💪", "roman": "Uma garantida no ninho!" },
+    { "text": "Lá dentro! Uma a menos, agora vou pra cima do resto! 🔥✨", "roman": "Vou pra cima do resto!" },
+    { "text": "São e salvo em casa — paz total! 🎉🏠", "roman": "Sao e salvo em casa!" },
+    { "text": "Entrada de cinema, pura classe! 😏👑", "roman": "Entrada de cinema!" },
+    { "text": "Zero estresse nessa aqui, peça aposentada! 😎🎯", "roman": "Peca aposentada!" },
+    { "text": "Já tô sentindo o cheiro do troféu, falta pouco! 🏆⚡", "roman": "Cheiro do trofeu!" },
+    { "text": "Liso igual manteiga direto pro centro! 🧈✨", "roman": "Liso igual manteiga!" },
+    { "text": "Agora as outras saem só pra caçar! 🚀🔥", "roman": "Saem so pra cacar!" },
+    { "text": "Que alívio gigante! Perderam o bonde! 😜👑", "roman": "Perderam o bonde!" },
+    { "text": "Mais um passo rumo ao título! 💥✨", "roman": "Rumo ao titulo!" }
+  ],
+  "home_stretch": [
+    { "text": "Tapete vermelho estendido! Abre passagem! 🏁🚀", "roman": "Tapete vermelho estendido!" },
+    { "text": "Nem cheguem perto da minha raia, aviso dado! 😡🔥", "roman": "Aviso dado!" },
+    { "text": "Por um triz da vitória — ninguém zica por favor! 🙏✨", "roman": "Ninguem zica!" },
+    { "text": "Vocês sumiram lá atrás no retrovisor! 😏👑", "roman": "Sumiram no retrovisor!" },
+    { "text": "Coração a mil por hora — só mais um número certo! 💓🎲", "roman": "So mais um numero certo!" },
+    { "text": "Reta final pegando fogo! A taça tá me chamando! 🏆⚡", "roman": "A taca ta me chamando!" },
+    { "text": "Pista VIP sem trânsito nenhum — fui! 🛣️👑", "roman": "Pista VIP!" },
+    { "text": "Match point galera, um dado exato e fechou! 🎯✨", "roman": "Match point galera!" },
+    { "text": "Ninguém me segura mais nesse corredor! 😎🔥", "roman": "Ninguem me segura!" },
+    { "text": "Segurem o fôlego que o ouro já é nosso! 💥🏁", "roman": "O ouro ja e nosso!" }
+  ],
+  "penalty": [
+    { "text": "Nossa, que multa pesada por perder a captura! ⚠️😭", "roman": "Que multa pesada!" },
+    { "text": "Dei mole na captura e o juiz cobrou caro! 😤💥", "roman": "O juiz cobrou caro!" },
+    { "text": "De volta pra base por falta?! Que dor absurda! 💔⚡", "roman": "Que dor absurda!" },
+    { "text": "Foi mal galera, vacilei — focando de novo agora! 👀🔥", "roman": "Vacilei, focando de novo!" },
+    { "text": "Regra sem coração nenhuma, levou na hora! 💀⚠️", "roman": "Regra sem coracao!" },
+    { "text": "Desperdicei uma eliminação grátis e paguei o pato! 🤦‍♂️🎲", "roman": "Paguei o pato!" },
+    { "text": "Lição aprendida: nunca perdoar peça bobeando! 📝⚡", "roman": "Licao aprendida!" },
+    { "text": "Tropecei feio, mas continuo firme no jogo! 💪😠", "roman": "Continuo firme no jogo!" },
+    { "text": "Faz parte, bora remar o dobro pra buscar! 🚀😤", "roman": "Bora remar o dobro!" },
+    { "text": "Essa punição só aumentou minha vontade de vencer! 🔥😏", "roman": "Aumentou minha vontade!" }
+  ],
+  "win": [
+    { "text": "GG rapaziada! A coroa continua comigo! 👑🏆", "roman": "GG rapaziada!" },
+    { "text": "Eu avisei lá no começo, hoje não deu nem pro cheiro! 🔥🥇", "roman": "Nao deu nem pro cheiro!" },
+    { "text": "Varredura limpa! Já podem pedir a revanche! 🎉🚀", "roman": "Varredura limpa!" },
+    { "text": "Já acabou? Vão treinando pra próxima partida! 😏⭐", "roman": "Vao treinando!" },
+    { "text": "Aula de estratégia do começo ao fim — domínio total! 💥👑", "roman": "Dominio total!" },
+    { "text": "Encerrado com chave de ouro! Valeu pelo jogo! 😎🏆", "roman": "Valeu pelo jogo!" },
+    { "text": "Dado e habilidade em sintonia máxima hoje! ⚡🔥", "roman": "Sintonia maxima!" },
+    { "text": "Bum! Troféu garantido — quem quer tentar a sorte?! 🎯👑", "roman": "Trofeu garantido!" },
+    { "text": "Vitória tranquila sem nem suar a camisa! 🥇✨", "roman": "Sem nem suar!" },
+    { "text": "Podem apagar a luz que o rei fechou a mesa! 🏆😎", "male": "Podem apagar a luz que o rei fechou a mesa! 🏆😎", "female": "Podem apagar a luz que a rainha fechou a mesa! 🏆😎", "roman": "O rei / A rainha fechou a mesa!" }
+  ],
+  "loss": [
+    { "text": "GG demais, jogou muito bem! 👏🤝", "roman": "GG demais, jogou muito!" },
+    { "text": "O dado me vendeu na reta final, sem condições! 💔🎲", "roman": "O dado me vendeu!" },
+    { "text": "Mandou bem, mas quero revanche agora mesmo! 😤⚔️", "roman": "Quero revanche agora!" },
+    { "text": "Pura sorte de principiante, não acostuma não! 😏🔥", "roman": "Sorte de principiante!" },
+    { "text": "Respeito total, que virada absurda foi essa! ✨👏", "roman": "Que virada absurda!" },
+    { "text": "Esquenta o troféu pra mim que na próxima eu busco! 🏆🚀", "roman": "Na proxima eu busco!" },
+    { "text": "Não acredito que perdi por um único número! 😩⚡", "roman": "Perdi por um numero!" },
+    { "text": "Partida insana, coração foi lá na boca! 🤝🎉", "roman": "Partida insana!" },
+    { "text": "Faz parte, até os melhores tropeçam às vezes! 🌟🎲", "roman": "Ate os melhores tropecam!" },
+    { "text": "Parabéns campeão, mas aproveita enquanto pode! 😜👏", "roman": "Aproveita enquanto pode!" }
+  ],
+  "banter": [
+    { "text": "Esse lobby tá puro caos e eu tô adorando! 🔥🎲", "roman": "Puro caos!" },
+    { "text": "Para de enrolar e joga logo esse dado! 😏⏳", "roman": "Joga logo esse dado!" },
+    { "text": "Um vacilo e eu te mando direto de férias pra base! ⚠️💥", "roman": "Um vacilo e vai pra base!" },
+    { "text": "Bora segurar o líder antes que ele fuja de vez! 👀🎯", "roman": "Bora segurar o lider!" },
+    { "text": "Clima pesado na mesa, qualquer um pode levar! ⚡👑", "roman": "Clima pesado na mesa!" },
+    { "text": "Joga esperto que eu tô de olho na tua peça! 😤🔥", "roman": "To de olho na tua peca!" },
+    { "text": "Quem vai dar a próxima virada maluca? 🌀✨", "roman": "Proxima virada maluca?" },
+    { "text": "Acelera aí gente, bora dar ritmo pro jogo! 🚀🎲", "roman": "Acelera ai gente!" },
+    { "text": "Sai da casa segura se tiver coragem! 😎⚔️", "roman": "Sai da casa segura!" },
+    { "text": "Quem fecha uma aliança rápida pra derrubar o primeiro? 🤝🎯", "roman": "Alianca contra o primeiro?" }
+  ]
+}
