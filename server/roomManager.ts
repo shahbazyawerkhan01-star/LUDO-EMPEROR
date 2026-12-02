@@ -1242,7 +1242,7 @@ export class RoomManager {
               personality: defaults[0].personality,
               gender: 'male',
               wish,
-              wishSet: false,
+              wishSet: Boolean(payload?.wishSet),
               wishRollsRemaining: 0,
               wishUsed: false,
               lastChatTime: 0,
@@ -1375,7 +1375,7 @@ export class RoomManager {
           personality: defaults[claimedSlot].personality,
           gender: defaults[claimedSlot].gender,
           wish: this.sanitizeWish(payload?.wish),
-          wishSet: false,
+          wishSet: Boolean(payload?.wishSet),
           wishRollsRemaining: 0,
           wishUsed: false,
           lastChatTime: 0,
@@ -1523,15 +1523,26 @@ export class RoomManager {
 
     socket.on('ludo:update_wish', (payload, callback) => {
       const auth = this.verifySender(socket, payload?.token);
-      if (!auth || auth.room.matchEnded || auth.seat.wishUsed) {
+      if (!auth || auth.room.matchEnded || auth.seat.wishUsed || auth.seat.isAI) {
         callback?.({ success: false, error: 'Wish is locked for this match.' });
         return;
       }
-      auth.seat.wish = this.sanitizeWish(payload?.wish);
-      if (auth.room.started) {
-        auth.seat.wishSet = true;
-        auth.seat.wishRollsRemaining = 4;
+      if (payload?.clear) {
+        auth.seat.wishSet = false;
+        auth.seat.wishRollsRemaining = 0;
+        auth.room.lastActivity = Date.now();
+        this.broadcastRoom(auth.room);
+        callback?.({
+          success: true,
+          wish: auth.seat.wish,
+          wishSet: false,
+          wishRollsRemaining: 0,
+        });
+        return;
       }
+      auth.seat.wish = this.sanitizeWish(payload?.wish);
+      auth.seat.wishSet = true;
+      auth.seat.wishRollsRemaining = auth.room.started ? 4 : 0;
       auth.room.lastActivity = Date.now();
       this.broadcastRoom(auth.room);
       callback?.({
@@ -1621,8 +1632,9 @@ export class RoomManager {
             lastActionTime: 0,
           };
         } else {
-          room.seats[i].wishSet = false;
-          room.seats[i].wishRollsRemaining = 0;
+          const keepPreWish = !room.seats[i].isAI && Boolean(room.seats[i].wishSet);
+          room.seats[i].wishSet = keepPreWish;
+          room.seats[i].wishRollsRemaining = keepPreWish ? 4 : 0;
           room.seats[i].wishUsed = false;
         }
       }

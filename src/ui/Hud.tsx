@@ -14,7 +14,7 @@ import {
 } from '../game/rules';
 import { voiceNoteRecorder } from '../network/audioCapture';
 import { multiplayerClient } from '../network/multiplayerClient';
-import { preloadRewardedAd } from '../sdk/adService';
+import { preloadRewardedAd, showRewardedAd } from '../sdk/adService';
 import { useGameStore } from '../state/store';
 import { translate } from '../i18n';
 
@@ -235,6 +235,7 @@ export const Hud: React.FC<HudProps> = ({
     selectDieIndex,
     rollLocalDice,
     setActiveModal,
+    openWishModal,
     openWishChoiceModal,
     pauseLocalMatch,
     openProfileModal,
@@ -244,6 +245,7 @@ export const Hud: React.FC<HudProps> = ({
     dismissIncomingWhisper,
     playVoiceNote,
     dismissVoiceNote,
+    showToast,
   } = useGameStore();
 
   const [isRecording, setIsRecording] = useState(() => voiceNoteRecorder.isRecording());
@@ -451,8 +453,19 @@ export const Hud: React.FC<HudProps> = ({
         })}
       </div>
 
-      {/* Portrait Game Title */}
-      <h1 id="title">{isTournament ? '👑 TOURNAMENT LUDO 5 WAY' : 'LUDO DETHRONED 5 WAY'}</h1>
+      {/* Portrait / Landscape Game Header Logo */}
+      <h1 id="title" aria-label={isTournament ? 'Tournament Ludo 5 Way' : 'Ludo Dethroned 5 Way'}>
+        <span className="hud-logo-frame" aria-hidden="true">
+          <img
+            src="/assets/aistudio/image_2573a872.png"
+            alt=""
+            className="brand-logo-img"
+          />
+        </span>
+        <span className="hud-title-tag">
+          {isTournament ? '👑 TOURNAMENT 5 WAY' : 'DETHRONED 5 WAY'}
+        </span>
+      </h1>
 
       {/* Top Live Rivalry Commentary Banner (Non-interactive, cleared during modals/prompts) */}
       {rivalryBanner && !activeModal && !matchOver ? (
@@ -649,35 +662,68 @@ export const Hud: React.FC<HudProps> = ({
 
       {/* Bottom-Left Actions: Lucky Wish + Fullscreen/Ratio Toggle + Quick Chat */}
       <div id="bottom-left-actions">
-        {hasHumanWishSeat && (
-          <button
-            id="wish-btn"
-            type="button"
-            disabled={wishUsedForSeat}
-            className={wishUsedForSeat ? 'wish-exhausted' : ''}
-            onClick={() => openWishChoiceModal(wishSeat)}
-            title={
-              wishUsedForSeat
-                ? 'No More Wish — already used this match'
-                : wishSetForSeat
-                  ? wishRollsLeftForSeat > 0
-                    ? `Wish (${players[wishSeat]?.wish.join(' + ')}) — ${wishRollsLeftForSeat} rolls left`
-                    : `Wish Ready (${players[wishSeat]?.wish.join(' + ')})`
-                  : 'Tap to Set Lucky Wish'
-            }
-          >
-            <span>{wishUsedForSeat ? '🚫' : '✨'}</span>
-            <span className="wish-btn-badge">
-              {wishUsedForSeat
-                ? 'No More Wish'
-                : wishSetForSeat
-                  ? wishRollsLeftForSeat > 0
-                    ? `${wishRollsLeftForSeat}r`
-                    : 'RDY'
-                  : 'WISH'}
-            </span>
-          </button>
-        )}
+        {hasHumanWishSeat && (() => {
+          const isWishReady = wishSetForSeat && !wishUsedForSeat && wishRollsLeftForSeat === 0;
+          const isWishTurnGlow =
+            isWishReady &&
+            canRoll &&
+            (isOnline ? mySeat === currentPlayer && wishSeat === mySeat : currentPlayer === wishSeat);
+          return (
+            <div className="wish-control-wrap">
+              <button
+                id="wish-btn"
+                type="button"
+                disabled={wishUsedForSeat}
+                className={
+                  wishUsedForSeat
+                    ? 'wish-exhausted'
+                    : isWishTurnGlow
+                      ? 'wish-ready'
+                      : ''
+                }
+                onClick={() => openWishChoiceModal(wishSeat)}
+                title={
+                  wishUsedForSeat
+                    ? '✓ No More Wish — already used this match'
+                    : wishSetForSeat
+                      ? wishRollsLeftForSeat > 0
+                        ? `Wish (${players[wishSeat]?.wish.join(' + ')}) — ${wishRollsLeftForSeat} rolls left`
+                        : `Wish Ready (${players[wishSeat]?.wish.join(' + ')}) — tap on your roll turn!`
+                      : 'Tap to Set Lucky Wish'
+                }
+              >
+                <span>{wishUsedForSeat ? '✓' : '✨'}</span>
+                <span className="wish-btn-badge">
+                  {wishUsedForSeat
+                    ? '✓ No More Wish'
+                    : wishSetForSeat
+                      ? wishRollsLeftForSeat > 0
+                        ? `${wishRollsLeftForSeat}⏳`
+                        : 'Ready'
+                      : 'WISH'}
+                </span>
+              </button>
+              {wishSetForSeat && !wishUsedForSeat && (
+                <button
+                  id="wish-edit-btn"
+                  type="button"
+                  title="Edit or Clear Lucky Wish (Watch Ad)"
+                  aria-label="Edit or Clear Lucky Wish"
+                  onClick={() => {
+                    void showRewardedAd({
+                      placement: 'wish_set',
+                      label: 'Change or Clear Lucky Wish',
+                      onAdComplete: () => openWishModal(wishSeat),
+                      onAdError: () => showToast('Watch the full ad to change or clear your Wish.'),
+                    });
+                  }}
+                >
+                  ✎
+                </button>
+              )}
+            </div>
+          );
+        })()}
         <button
           id="ratio-toggle-btn"
           type="button"

@@ -71,6 +71,15 @@ export const MainMenu: React.FC = () => {
 
       <div id="setup-content">
         <div id="main-menu-section">
+          <div className="brand-logo-hero" aria-hidden="true">
+            <div className="brand-logo-frame">
+              <img
+                src="/assets/aistudio/image_2573a872.png"
+                alt="Ludo 3D Logo"
+                className="brand-logo-img"
+              />
+            </div>
+          </div>
           <h1 id="setup-title">
             {(() => {
               const titleStr = translate(lang, 'title');

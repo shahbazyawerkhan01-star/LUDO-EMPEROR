@@ -41,6 +41,7 @@ export const MultiplayerLobbyModal: React.FC = () => {
   const [joinCode, setJoinCode] = useState(() => pendingInviteCode || '');
   const [roomEditName, setRoomEditName] = useState('');
   const [wish, setWish] = useState<[number, number]>(() => runSdk.getOnlineWish());
+  const [wishSet, setWishSet] = useState<boolean>(() => runSdk.getOnlineWishSet());
   const [pickingDie, setPickingDie] = useState<1 | 2 | null>(null);
   const [chatText, setChatText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -63,32 +64,51 @@ export const MultiplayerLobbyModal: React.FC = () => {
     }
   }, [roomCode, myCurrentSeatName]);
 
+  const effectiveWishSet = roomCode && typeof mySeat === 'number'
+    ? Boolean(onlineSeats[mySeat]?.wishSet)
+    : wishSet;
+
   const handleSelectWishNum = (num: number) => {
     let [w1, w2] = wish;
     if (pickingDie === 1) {
       w1 = num;
-      if (w1 === 6 && w2 === 6) w2 = 5;
+      if (w1 === 6 && w2 === 6) {
+        w2 = 5;
+        showToast('(6, 6) is not allowed as Lucky Wish — adjusted to (6, 5).');
+      }
       setPickingDie(2);
     } else {
       w2 = num;
       if (w1 === 6 && w2 === 6) {
         w2 = 5;
-        showToast('(6, 6) is not allowed as Lucky Wish — set to (6, 5).');
+        showToast('(6, 6) is not allowed as Lucky Wish — adjusted to (6, 5).');
       }
       setPickingDie(null);
     }
     const next: [number, number] = [w1, w2];
     setWish(next);
+    setWishSet(true);
+    runSdk.setOnlineWish(next);
+    runSdk.setOnlineWishSet(true);
     if (roomCode && !gameStarted) {
       multiplayerClient.updateWish(next);
-    } else {
-      runSdk.setOnlineWish(next);
     }
+  };
+
+  const handleClearLobbyWish = () => {
+    if (gameStarted) return;
+    setWishSet(false);
+    setPickingDie(null);
+    runSdk.setOnlineWishSet(false);
+    if (roomCode) {
+      multiplayerClient.clearMatchWish();
+    }
+    showToast('Pre-match Lucky Wish cleared.');
   };
 
   const handleHostCreate = async () => {
     setBusy(true);
-    await multiplayerClient.createRoom(stripSeatTag(playerName) || 'Host', wish);
+    await multiplayerClient.createRoom(stripSeatTag(playerName) || 'Host', wish, wishSet);
     setBusy(false);
   };
 
@@ -107,6 +127,8 @@ export const MultiplayerLobbyModal: React.FC = () => {
       joinCode.trim().toUpperCase(),
       cleanName,
       wish,
+      true,
+      wishSet,
     );
     setBusy(false);
   };
@@ -191,13 +213,17 @@ export const MultiplayerLobbyModal: React.FC = () => {
           <div className="flex items-center justify-between gap-2">
             <div>
               <div className="font-display text-xs font-bold text-[#FC734D] uppercase">
-                ✨ LUCKY WISH
+                ✨ LUCKY WISH (FREE PRE-MATCH)
               </div>
               <div className="text-[11px] text-[#94a3b8]">
-                {gameStarted ? 'Locked for this match' : 'Tap box to set one-time wish (6+6 blocked)'}
+                {gameStarted
+                  ? 'Use ✨ Wish HUD button during match'
+                  : effectiveWishSet
+                    ? `Preset (${wish[0]} & ${wish[1]}) • Starts with 4⏳ countdown`
+                    : 'Tap a box to set free Wish (6+6 blocked)'}
               </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               {([1, 2] as const).map((dieNum) => {
                 const val = dieNum === 1 ? wish[0] : wish[1];
                 const active = pickingDie === dieNum;
@@ -207,32 +233,47 @@ export const MultiplayerLobbyModal: React.FC = () => {
                     type="button"
                     disabled={gameStarted}
                     onClick={() => setPickingDie(active ? null : dieNum)}
-                    className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border-2 font-display text-lg font-bold tabular-nums"
+                    className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border-2 font-display text-lg font-bold tabular-nums disabled:opacity-50"
                     style={{
-                      background: active ? '#FC734D' : 'rgba(2, 7, 10, 0.85)',
-                      color: active ? '#ffffff' : '#38bdf8',
-                      borderColor: active ? '#ff8866' : 'rgba(2, 151, 222, 0.65)',
+                      background: active ? '#FC734D' : effectiveWishSet ? 'rgba(2, 151, 222, 0.2)' : 'rgba(2, 7, 10, 0.85)',
+                      color: active ? '#ffffff' : effectiveWishSet ? '#f8fafc' : '#94a3b8',
+                      borderColor: active ? '#ff8866' : effectiveWishSet ? '#FC734D' : 'rgba(2, 151, 222, 0.45)',
                     }}
                   >
                     {val}
                   </button>
                 );
               })}
+              {!gameStarted && effectiveWishSet && (
+                <button
+                  type="button"
+                  onClick={handleClearLobbyWish}
+                  title="Clear pre-match Wish"
+                  className="ml-1 flex h-10 cursor-pointer items-center justify-center rounded-xl border border-[#0297DE]/45 bg-[#05121d] px-2.5 font-display text-[11px] font-bold text-[#94a3b8] hover:border-[#FC734D] hover:text-[#ff8866]"
+                >
+                  Clear
+                </button>
+              )}
             </div>
           </div>
 
           {pickingDie !== null && !gameStarted && (
-            <div className="mt-2.5 flex items-center justify-between gap-1.5 border-t border-[#0297DE]/25 pt-2.5">
-              {[1, 2, 3, 4, 5, 6].map((n) => (
-                <button
-                  key={n}
-                  type="button"
-                  onClick={() => handleSelectWishNum(n)}
-                  className="h-9 flex-1 cursor-pointer rounded-lg border border-[#0297DE]/55 bg-[#05121d] font-display text-sm font-bold text-[#38bdf8] hover:bg-[#0297DE] hover:text-white"
-                >
-                  {n}
-                </button>
-              ))}
+            <div className="mt-2.5 space-y-2 border-t border-[#0297DE]/25 pt-2.5">
+              <div className="flex items-center justify-between gap-1.5">
+                {[1, 2, 3, 4, 5, 6].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => handleSelectWishNum(n)}
+                    className="h-9 flex-1 cursor-pointer rounded-lg border border-[#0297DE]/55 bg-[#05121d] font-display text-sm font-bold text-[#38bdf8] hover:bg-[#0297DE] hover:text-white"
+                  >
+                    {n}
+                  </button>
+                ))}
+              </div>
+              <div className="text-[10px] text-[#38bdf8]">
+                💡 Tip: Pairs totaling 7 (6+1, 5+2, 4+3) can trigger Lucky 7 if board conditions match!
+              </div>
             </div>
           )}
         </div>

@@ -332,6 +332,7 @@ export interface GameStoreState {
   openWishModal: (seatIdx: number) => void;
   openWishChoiceModal: (seatIdx?: number) => void;
   setMatchWish: (seatIdx: number, wish: [number, number]) => void;
+  clearMatchWish: (seatIdx: number) => void;
   showToast: (text: string) => void;
   updatePrefs: (patch: Partial<SavedPreferences>) => void;
   updatePlayer: (idx: number, patch: Partial<PlayerConfig>) => void;
@@ -1649,6 +1650,10 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     },
     setMatchWish: (seatIdx, wish) => {
       const st = get();
+      if (st.players[seatIdx]?.isAI) {
+        get().showToast('AI bots do not use Lucky Wish.');
+        return;
+      }
       if (st.wishUsedThisMatch[seatIdx]) {
         get().showToast('No More Wish for this match!');
         return;
@@ -1658,7 +1663,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       if (w1 === 6 && w2 === 6) w2 = 5;
       const sanitized: [number, number] = [w1, w2];
 
-      const nextPlayers = st.players.map((p, i) => (i === seatIdx ? { ...p, wish: sanitized } : p));
+      const nextPlayers = st.players.map((p, i) =>
+        i === seatIdx ? { ...p, wish: sanitized, wishSet: true } : p,
+      );
       if (!st.isOnline) {
         runSdk.savePlayers(nextPlayers);
       }
@@ -1682,6 +1689,39 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       }
 
       get().showToast(`✨ Wish set (${w1} & ${w2}) — unlocks in 4 rolls!`);
+    },
+    clearMatchWish: (seatIdx) => {
+      const st = get();
+      if (st.wishUsedThisMatch[seatIdx]) {
+        get().showToast('No More Wish for this match!');
+        return;
+      }
+      const nextPlayers = st.players.map((p, i) =>
+        i === seatIdx ? { ...p, wishSet: false } : p,
+      );
+      if (!st.isOnline) {
+        runSdk.savePlayers(nextPlayers);
+      }
+
+      const nextSet = [...st.wishSetThisMatch];
+      nextSet[seatIdx] = false;
+      const nextCountdown = [...st.wishRollsRemaining];
+      nextCountdown[seatIdx] = 0;
+
+      set({
+        players: nextPlayers,
+        wishSetThisMatch: nextSet,
+        wishRollsRemaining: nextCountdown,
+        activeModal: null,
+      });
+
+      if (st.isOnline) {
+        void import('../network/multiplayerClient').then(({ multiplayerClient }) => {
+          multiplayerClient.clearMatchWish();
+        });
+      }
+
+      get().showToast('✨ Lucky Wish cleared.');
     },
     openWhisperModal: (preselectSeats) => {
       const st = get();
@@ -1796,7 +1836,12 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     },
 
     updatePlayer: (idx, patch) => {
-      const next = get().players.map((p, i) => (i === idx ? { ...p, ...patch } : p));
+      const next = get().players.map((p, i) => {
+        if (i !== idx) return p;
+        const merged = { ...p, ...patch };
+        if (merged.isAI) merged.wishSet = false;
+        return merged;
+      });
       runSdk.savePlayers(next);
       set({ players: next });
     },
@@ -1889,8 +1934,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         turnCapturingPawns: [],
         pawns: createInitialPawns(),
         playerStats: createInitialPlayerStats(),
-        wishSetThisMatch: [false, false, false, false, false],
-        wishRollsRemaining: [0, 0, 0, 0, 0],
+        wishSetThisMatch: st.players.map((p) => Boolean(!p.isAI && p.wishSet)),
+        wishRollsRemaining: st.players.map((p) => (!p.isAI && p.wishSet ? 4 : 0)),
         wishUsedThisMatch: [false, false, false, false, false],
         isPaused: false,
         adOverlayOpen: false,
@@ -2169,6 +2214,8 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       const st = get();
       if (st.isOnline || st.turnAutoPlay || pIdx !== st.currentPlayer || !st.hasRolled || st.isRolling || st.matchOver) return;
       if (st.players[pIdx].isAI || st.movesAvailable.length < 2) return;
+      const targetPawn = st.pawns[pIdx]?.[pawnIdx];
+      if (!targetPawn || targetPawn.status !== 'on-path') return;
       const total = st.movesAvailable.reduce((a, b) => a + b, 0);
       if (!canMovePawn(st.pawns, pIdx, pawnIdx, total, st.dice, st.movesAvailable)) return;
       executeLocalMoveStep(pawnIdx, total, 'combined', false);

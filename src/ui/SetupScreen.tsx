@@ -134,18 +134,25 @@ export const SetupScreen: React.FC = () => {
                       ))}
                     </div>
 
-                    {/* Lucky Wish & AI Personality Controls */}
+                    {/* Lucky Wish (Humans Only) & AI Personality Controls */}
                     <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => openWishModal(idx)}
-                        className="flex cursor-pointer items-center gap-1.5 rounded-md border border-[#FC734D]/80 bg-[#FC734D]/20 px-2.5 py-1 font-display text-xs font-semibold text-[#ff8866] hover:bg-[#FC734D]/30 hover:text-white"
-                      >
-                        <span>{translate(lang, 'set_lucky_wish')}</span>
-                        <span className="font-bold tabular-nums text-[#f8fafc]">
-                          ({p.wish ? p.wish.join(', ') : '6, 5'})
-                        </span>
-                      </button>
+                      {!p.isAI && (
+                        <button
+                          type="button"
+                          onClick={() => openWishModal(idx)}
+                          className={`flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1 font-display text-xs font-semibold transition ${
+                            p.wishSet
+                              ? 'border-[#FC734D]/90 bg-[#FC734D]/25 text-[#f8fafc] hover:bg-[#FC734D]/35'
+                              : 'border-[#0297DE]/70 bg-[#0297DE]/18 text-[#38bdf8] hover:bg-[#0297DE]/30 hover:text-white'
+                          }`}
+                        >
+                          <span>
+                            {p.wishSet
+                              ? `✨ WISH (${(p.wish || [6, 5]).join(', ')}) • 4⏳`
+                              : `${translate(lang, 'set_lucky_wish')} (Free)`}
+                          </span>
+                        </button>
+                      )}
 
                       {p.isAI && (
                         <select

@@ -160,14 +160,17 @@
   transform: scale(0.92);
 }
 
-/* Portrait Game Title */
+/* Portrait / Landscape In-Game Header Logo */
 #title {
   position: absolute;
-  top: 182px;
+  top: 178px;
   width: 100%;
-  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
   font-family: 'Fredoka', sans-serif;
-  font-size: 32px;
+  font-size: 24px;
   line-height: 1.1;
   font-weight: 700;
   color: #f8fafc;
@@ -178,13 +181,35 @@
 }
 
 #game-container.landscape #title {
-  display: block;
-  top: 8px;
+  display: flex;
+  top: 6px;
   left: 455px;
   width: auto;
   transform: translateX(-50%);
-  font-size: 24px;
+  font-size: 18px;
+  gap: 8px;
   white-space: nowrap;
+}
+
+.hud-logo-frame {
+  width: 132px;
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+  filter: drop-shadow(0 0 12px rgba(56, 189, 248, 0.45)) drop-shadow(0 3px 6px rgba(2, 7, 10, 0.9));
+}
+
+#game-container.landscape .hud-logo-frame {
+  width: 100px;
+  height: 30px;
+}
+
+.hud-title-tag {
+  letter-spacing: 0.8px;
+  color: #f8fafc;
 }
 
 /* Promotional Content Ad Banner (Top above Ranking Bar in Portrait; >=160px Clearance to All Clickables) */
@@ -681,28 +706,41 @@
   pointer-events: auto;
 }
 
+.wish-control-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
 #wish-btn {
   position: relative;
   width: 64px;
   height: 64px;
-  background: linear-gradient(135deg, #FC734D, #ff8866);
-  border: 3px solid #f8fafc;
+  background: linear-gradient(145deg, rgba(8, 31, 48, 0.94), rgba(5, 18, 29, 0.92));
+  border: 2.5px solid rgba(2, 151, 222, 0.78);
   border-radius: 50%;
-  color: #ffffff;
-  font-size: 30px;
+  color: #f8fafc;
+  font-size: 28px;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  box-shadow: 0 0 22px rgba(252, 115, 77, 0.58);
-  animation: pulse-gold 2s infinite;
-  transition: transform 0.18s ease;
+  box-shadow: 0 6px 18px rgba(2, 7, 10, 0.65), 0 0 12px rgba(2, 151, 222, 0.25);
+  transition: transform 0.18s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+#wish-btn.wish-ready {
+  background: linear-gradient(135deg, #FC734D, #ffb703);
+  border: 3px solid #ffffff;
+  color: #02070A;
+  box-shadow: 0 0 26px rgba(252, 115, 77, 0.82), 0 0 42px rgba(255, 183, 3, 0.52);
+  animation: pulse-gold 1.35s infinite;
 }
 
 #game-container.landscape #wish-btn {
   width: 70px;
   height: 70px;
-  font-size: 32px;
+  font-size: 30px;
 }
 
 #wish-btn:active {
@@ -718,6 +756,34 @@
   opacity: 0.78;
 }
 
+#wish-edit-btn {
+  position: absolute;
+  top: -6px;
+  right: -8px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1.5px solid #38bdf8;
+  background: rgba(2, 7, 10, 0.96);
+  color: #38bdf8;
+  font-size: 13px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.65);
+  transition: transform 0.16s ease, background 0.16s ease, color 0.16s ease;
+  z-index: 2;
+}
+
+#wish-edit-btn:hover {
+  background: #FC734D;
+  border-color: #ffffff;
+  color: #ffffff;
+  transform: scale(1.1);
+}
+
 .wish-btn-badge {
   position: absolute;
   bottom: -6px;
@@ -725,7 +791,7 @@
   transform: translateX(-50%);
   padding: 1px 6px;
   border-radius: 6px;
-  background: rgba(2, 7, 10, 0.95);
+  background: rgba(2, 7, 10, 0.96);
   border: 1px solid rgba(2, 151, 222, 0.75);
   color: #38bdf8;
   font-family: 'Fredoka', sans-serif;
@@ -734,6 +800,12 @@
   line-height: 1.2;
   white-space: nowrap;
   pointer-events: none;
+}
+
+#wish-btn.wish-ready .wish-btn-badge {
+  background: #FC734D;
+  border-color: #ffffff;
+  color: #ffffff;
 }
 
 #wish-btn.wish-exhausted .wish-btn-badge {
@@ -1184,18 +1256,55 @@
   align-items: center;
 }
 
+.brand-logo-hero {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 0 6px 0;
+  padding: 4px 16px;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(56, 189, 248, 0.24) 0%,
+    rgba(2, 151, 222, 0.1) 48%,
+    transparent 74%
+  );
+  border-radius: 999px;
+}
+
+.brand-logo-frame {
+  width: 280px;
+  height: 84px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  filter:
+    drop-shadow(0 0 18px rgba(56, 189, 248, 0.45))
+    drop-shadow(0 8px 18px rgba(2, 7, 10, 0.92));
+}
+
+.brand-logo-img {
+  width: 100%;
+  height: auto;
+  flex-shrink: 0;
+  display: block;
+  user-select: none;
+  pointer-events: none;
+}
+
 #setup-title {
   font-family: 'Fredoka', sans-serif;
   color: #f8fafc;
-  font-size: 64px;
-  margin: 0 0 5px 0;
+  font-size: 52px;
+  margin: 0 0 4px 0;
   text-shadow:
     0 0 28px rgba(2, 151, 222, 0.45),
     0 4px 18px rgba(2, 7, 10, 0.95);
   letter-spacing: 3px;
   font-weight: 700;
   text-align: center;
-  line-height: 1.08;
+  line-height: 1.06;
 }
 
 #setup-title .title-highlight {
@@ -1203,8 +1312,19 @@
   text-shadow: 0 0 24px rgba(252, 115, 77, 0.45), 0 4px 18px rgba(2, 7, 10, 0.9);
 }
 
+#game-container.landscape .brand-logo-hero {
+  margin-bottom: 2px;
+  padding: 2px 12px;
+}
+
+#game-container.landscape .brand-logo-frame {
+  width: 210px;
+  height: 64px;
+}
+
 #game-container.landscape #setup-title {
-  font-size: 44px;
+  font-size: 36px;
+  margin-bottom: 2px;
 }
 
 .setup-subtitle {

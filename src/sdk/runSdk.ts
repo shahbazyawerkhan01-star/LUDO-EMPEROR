@@ -127,6 +127,7 @@ const STATS_KEY = 'ludo_dethroned_winstats_v2';
 const PREFS_KEY = 'ludo_dethroned_prefs_v2';
 const ONLINE_NAME_KEY = 'ludo_online_name';
 const ONLINE_WISH_KEY = 'ludo_online_wish';
+const ONLINE_WISH_SET_KEY = 'ludo_online_wish_set';
 const PLAYERS_KEY = 'ludo_dethroned_players_v2';
 
 export function getDefaultWinStats(): WinStats {
@@ -308,11 +309,12 @@ export const runSdk = {
         const validPersonality = AI_PERSONALITIES.some((ap) => ap.value === saved.personality)
           ? saved.personality
           : d.personality;
+        const nextIsAI = typeof saved.isAI === 'boolean' ? saved.isAI : d.isAI;
         return {
           ...d,
           name: typeof saved.name === 'string' && saved.name.trim() ? saved.name.trim() : d.name,
           color: d.color,
-          isAI: typeof saved.isAI === 'boolean' ? saved.isAI : d.isAI,
+          isAI: nextIsAI,
           personality: validPersonality,
           gender: saved.gender === 'female' ? 'female' : 'male',
           icon: typeof saved.icon === 'string' ? saved.icon : d.icon,
@@ -320,6 +322,7 @@ export const runSdk = {
             Array.isArray(saved.wish) && saved.wish.length >= 2
               ? [Number(saved.wish[0]) || 6, Number(saved.wish[1]) || 5]
               : d.wish,
+          wishSet: !nextIsAI && typeof saved.wishSet === 'boolean' ? saved.wishSet : false,
         };
       });
     } catch {
@@ -368,6 +371,20 @@ export const runSdk = {
   setOnlineWish(wish: [number, number]): void {
     try {
       localStorage.setItem(ONLINE_WISH_KEY, JSON.stringify(wish));
+    } catch {}
+  },
+
+  getOnlineWishSet(): boolean {
+    try {
+      return localStorage.getItem(ONLINE_WISH_SET_KEY) === '1';
+    } catch {
+      return false;
+    }
+  },
+
+  setOnlineWishSet(enabled: boolean): void {
+    try {
+      localStorage.setItem(ONLINE_WISH_SET_KEY, enabled ? '1' : '0');
     } catch {}
   },
 };

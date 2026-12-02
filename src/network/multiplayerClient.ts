@@ -375,12 +375,13 @@ class MultiplayerClient {
     return sock;
   }
 
-  public async createRoom(hostName: string, wish: [number, number]): Promise<boolean> {
+  public async createRoom(hostName: string, wish: [number, number], wishSet = false): Promise<boolean> {
     this.manualSessionPending = true;
     const sock = this.ensureSocket();
     const st = useGameStore.getState();
     runSdk.setOnlineName(hostName);
     runSdk.setOnlineWish(wish);
+    runSdk.setOnlineWishSet(wishSet);
 
     return new Promise((resolve) => {
       sock.emit(
@@ -388,6 +389,7 @@ class MultiplayerClient {
         {
           hostName,
           wish,
+          wishSet,
           fillBots: st.fillBots,
           timerConfig: {
             enabled: st.prefs.turnTimerEnabled,
@@ -439,6 +441,7 @@ class MultiplayerClient {
     playerName: string,
     wish: [number, number],
     persistName = true,
+    wishSet = false,
   ): Promise<boolean> {
     this.manualSessionPending = true;
     const sock = this.ensureSocket();
@@ -446,11 +449,12 @@ class MultiplayerClient {
       runSdk.setOnlineName(playerName);
     }
     runSdk.setOnlineWish(wish);
+    runSdk.setOnlineWishSet(wishSet);
 
     return new Promise((resolve) => {
       sock.emit(
         'ludo:join_room',
-        { roomCode: roomCode.trim().toUpperCase(), playerName, wish },
+        { roomCode: roomCode.trim().toUpperCase(), playerName, wish, wishSet },
         (res: {
           success?: boolean;
           error?: string;
@@ -511,6 +515,7 @@ class MultiplayerClient {
     }) => void,
   ): void {
     runSdk.setOnlineWish(wish);
+    runSdk.setOnlineWishSet(true);
     this.ensureSocket().emit('ludo:update_wish', { token: this.token, wish }, callback);
   }
 
@@ -525,6 +530,19 @@ class MultiplayerClient {
     }) => void,
   ): void {
     this.updateWish(wish, callback);
+  }
+
+  public clearMatchWish(
+    callback?: (res: {
+      success?: boolean;
+      wish?: [number, number];
+      wishSet?: boolean;
+      wishRollsRemaining?: number;
+      error?: string;
+    }) => void,
+  ): void {
+    runSdk.setOnlineWishSet(false);
+    this.ensureSocket().emit('ludo:update_wish', { token: this.token, clear: true }, callback);
   }
 
   public skipWishCooldown(

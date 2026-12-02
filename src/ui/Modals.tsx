@@ -1148,6 +1148,7 @@ export const Modals: React.FC = () => {
     setActiveModal,
     openWishModal,
     setMatchWish,
+    clearMatchWish,
     rollLocalDice,
     resumeLocalMatch,
     resolveSaveToken,
@@ -2222,7 +2223,7 @@ export const Modals: React.FC = () => {
                 disabled
                 className="w-full cursor-not-allowed rounded-xl border border-[#0297DE]/25 bg-[#05121d] py-3 font-display text-base font-bold text-[#94a3b8]"
               >
-                🚫 No More Wish
+                ✓ No More Wish
               </button>
             ) : !isSet ? (
               <div className="space-y-2.5">
@@ -2349,6 +2350,22 @@ export const Modals: React.FC = () => {
                 >
                   💎 Reroll / Change Wish ({WISH_GEM_COST} 💎 • No Ad)
                 </button>
+
+                <button
+                  type="button"
+                  id="wish-clear-ad-btn"
+                  onClick={() => {
+                    void showRewardedAd({
+                      placement: 'wish_set',
+                      label: 'Clear Lucky Wish',
+                      onAdComplete: () => clearMatchWish(seat),
+                      onAdError: () => showToast('Watch the full ad to clear your Wish.'),
+                    });
+                  }}
+                  className="w-full min-h-[40px] cursor-pointer rounded-xl border border-[#0297DE]/35 bg-[#05121d] py-2 font-display text-xs font-bold text-[#94a3b8] hover:border-[#FC734D]/60 hover:text-[#ff8866]"
+                >
+                  🗑️ Clear Wish (Watch Ad)
+                </button>
               </div>
             )}
           </div>
@@ -2356,110 +2373,150 @@ export const Modals: React.FC = () => {
       })()}
 
       {/* 4b. Lucky Wish Picker Modal (Pre-Match Setup OR In-Match Ad-Unlocked Set/Change) */}
-      {activeModal === 'wish' && (
-        <div className="royal-modal-card w-full max-w-[420px] space-y-4">
-          <div className="flex items-center justify-between border-b border-[#0297DE]/25 pb-3">
-            <h2 className="royal-modal-title text-2xl">✨ SET LUCKY WISH</h2>
-            <button
-              type="button"
-              onClick={close}
-              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-[#0297DE]/40 bg-[#05121d] font-bold text-[#f8fafc] hover:border-[#38bdf8] hover:bg-[#081f30]"
-            >
-              ✕
-            </button>
-          </div>
+      {activeModal === 'wish' && (() => {
+        const humanSeats = players
+          .map((p, i) => ({ p, i }))
+          .filter((x) => !x.p.isAI);
+        const activeSeat =
+          !gameStarted && players[wishSeat]?.isAI && humanSeats.length > 0
+            ? humanSeats[0].i
+            : wishSeat;
+        const canClearSeat = gameStarted
+          ? Boolean(wishSetThisMatch[activeSeat] && !wishUsedThisMatch[activeSeat])
+          : Boolean(players[activeSeat]?.wishSet);
 
-          <p className="text-xs text-[#94a3b8]">
-            {gameStarted
-              ? 'Choose your 2 dice numbers (6 & 6 blocked). Saving starts a 4-roll countdown before rolling.'
-              : "Choose each player's preset dice wish. Double 6 (6, 6) is blocked."}
-          </p>
-
-          {!gameStarted ? (
-            <select
-              value={wishSeat}
-              onChange={(e) => {
-                const nextSeat = Number(e.target.value);
-                setWishSeat(nextSeat);
-                const cur = players[nextSeat]?.wish || [6, 5];
-                setWishDraft([cur[0], cur[1]]);
-              }}
-              className="w-full rounded-xl border border-[#0297DE]/40 bg-[#02070A] px-3 py-2.5 text-sm font-semibold text-[#f8fafc] outline-none focus:border-[#38bdf8]"
-            >
-              {players.map((p, i) => (
-                <option key={i} value={i}>
-                  Seat {i + 1}: {stripSeatTag(p.name)} ({p.wish.join(' + ')})
-                </option>
-              ))}
-            </select>
-          ) : (
-            <div className="rounded-xl border border-[#0297DE]/35 bg-[#05121d] px-3 py-2 text-xs font-bold text-[#38bdf8]">
-              Seat {wishSeat + 1}: {stripSeatTag(players[wishSeat]?.name || '')}
+        return (
+          <div className="royal-modal-card w-full max-w-[420px] space-y-4">
+            <div className="flex items-center justify-between border-b border-[#0297DE]/25 pb-3">
+              <h2 className="royal-modal-title text-2xl">✨ SET LUCKY WISH</h2>
+              <button
+                type="button"
+                onClick={close}
+                className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-[#0297DE]/40 bg-[#05121d] font-bold text-[#f8fafc] hover:border-[#38bdf8] hover:bg-[#081f30]"
+              >
+                ✕
+              </button>
             </div>
-          )}
 
-          <div className="grid grid-cols-2 gap-3">
-            {[0, 1].map((dieIdx) => (
-              <div key={dieIdx} className="space-y-1.5">
-                <span className="font-display text-xs font-bold text-[#38bdf8]">
-                  DIE {dieIdx + 1}
-                </span>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {[1, 2, 3, 4, 5, 6].map((n) => {
-                    const active = gameStarted
-                      ? wishDraft[dieIdx] === n
-                      : players[wishSeat]?.wish[dieIdx] === n;
-                    return (
-                      <button
-                        key={n}
-                        type="button"
-                        onClick={() => {
-                          const base = gameStarted
-                            ? wishDraft
-                            : (players[wishSeat]?.wish || [6, 5]);
-                          const cur = [...base] as [number, number];
-                          cur[dieIdx] = n;
-                          if (cur[0] === 6 && cur[1] === 6) {
-                            cur[1] = 5;
-                            showToast('(6, 6) not allowed — adjusted to (6, 5)');
-                          }
-                          if (gameStarted) {
-                            setWishDraft(cur);
-                          } else {
-                            updatePlayer(wishSeat, { wish: cur });
-                          }
-                        }}
-                        className="h-10 cursor-pointer rounded-xl font-display text-base font-bold transition-colors"
-                        style={{
-                          background: active ? '#FC734D' : 'rgba(5, 18, 29, 0.9)',
-                          color: active ? '#02070A' : '#f8fafc',
-                          border: active ? '2px solid #ff8866' : '1px solid rgba(2, 151, 222, 0.28)',
-                        }}
-                      >
-                        {n}
-                      </button>
-                    );
-                  })}
-                </div>
+            <div className="space-y-1.5 text-xs text-[#94a3b8]">
+              <p>
+                {gameStarted
+                  ? 'Choose any 2 dice numbers (6 & 6 is not allowed). Saving starts a 4-roll countdown before rolling.'
+                  : 'Set your free pre-match dice wish (6 & 6 is not allowed; starts with a 4-roll countdown).'}
+              </p>
+              <div className="rounded-lg border border-[#0297DE]/35 bg-[#0297DE]/12 px-2.5 py-1.5 text-[11px] text-[#38bdf8]">
+                💡 Tip: Pairs totaling 7 (6+1, 5+2, or 4+3) can trigger Lucky 7 if board conditions are met!
               </div>
-            ))}
-          </div>
+            </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              if (gameStarted) {
-                setMatchWish(wishSeat, wishDraft);
-              } else {
-                close();
-              }
-            }}
-            className="w-full cursor-pointer rounded-xl bg-gradient-to-r from-[#FC734D] to-[#ff8866] py-3 font-display text-base font-bold text-[#02070A] shadow-md transition hover:brightness-105"
-          >
-            {gameStarted ? 'SAVE WISH (4-ROLL DELAY)' : 'CONFIRM WISH'}
-          </button>
-        </div>
-      )}
+            {!gameStarted ? (
+              humanSeats.length > 0 ? (
+                <select
+                  value={activeSeat}
+                  onChange={(e) => {
+                    const nextSeat = Number(e.target.value);
+                    setWishSeat(nextSeat);
+                    const cur = players[nextSeat]?.wish || [6, 5];
+                    setWishDraft([cur[0], cur[1]]);
+                  }}
+                  className="w-full rounded-xl border border-[#0297DE]/40 bg-[#02070A] px-3 py-2.5 text-sm font-semibold text-[#f8fafc] outline-none focus:border-[#38bdf8]"
+                >
+                  {humanSeats.map(({ p, i }) => (
+                    <option key={i} value={i}>
+                      Seat {i + 1}: {stripSeatTag(p.name)} {p.wishSet ? `(${p.wish.join(' + ')})` : '(Not set)'}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <div className="rounded-xl border border-[#FC734D]/45 bg-[#FC734D]/12 px-3 py-2 text-xs font-semibold text-[#ff8866]">
+                  Enable at least 1 human player to set a pre-match Wish (AI bots have no Wish).
+                </div>
+              )
+            ) : (
+              <div className="rounded-xl border border-[#0297DE]/35 bg-[#05121d] px-3 py-2 text-xs font-bold text-[#38bdf8]">
+                Seat {activeSeat + 1}: {stripSeatTag(players[activeSeat]?.name || '')}
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-3">
+              {[0, 1].map((dieIdx) => (
+                <div key={dieIdx} className="space-y-1.5">
+                  <span className="font-display text-xs font-bold text-[#38bdf8]">
+                    DIE {dieIdx + 1}
+                  </span>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {[1, 2, 3, 4, 5, 6].map((n) => {
+                      const active = wishDraft[dieIdx] === n;
+                      return (
+                        <button
+                          key={n}
+                          type="button"
+                          onClick={() => {
+                            const cur = [...wishDraft] as [number, number];
+                            cur[dieIdx] = n;
+                            if (cur[0] === 6 && cur[1] === 6) {
+                              cur[1] = 5;
+                              showToast('(6, 6) not allowed — adjusted to (6, 5)');
+                            }
+                            setWishDraft(cur);
+                          }}
+                          className="h-10 cursor-pointer rounded-xl font-display text-base font-bold transition-colors"
+                          style={{
+                            background: active ? '#FC734D' : 'rgba(5, 18, 29, 0.9)',
+                            color: active ? '#02070A' : '#f8fafc',
+                            border: active ? '2px solid #ff8866' : '1px solid rgba(2, 151, 222, 0.28)',
+                          }}
+                        >
+                          {n}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="space-y-2">
+              <button
+                type="button"
+                disabled={!gameStarted && humanSeats.length === 0}
+                onClick={() => {
+                  if (gameStarted) {
+                    setMatchWish(activeSeat, wishDraft);
+                  } else {
+                    const cur = [...wishDraft] as [number, number];
+                    if (cur[0] === 6 && cur[1] === 6) cur[1] = 5;
+                    updatePlayer(activeSeat, { wish: cur, wishSet: true });
+                    showToast(`✨ Pre-match Wish set (${cur[0]} & ${cur[1]}) — starts with 4⏳!`);
+                    close();
+                  }
+                }}
+                className="w-full cursor-pointer rounded-xl bg-gradient-to-r from-[#FC734D] to-[#ff8866] py-3 font-display text-base font-bold text-[#02070A] shadow-md transition hover:brightness-105 disabled:opacity-50"
+              >
+                {gameStarted ? 'SAVE WISH (4⏳ DELAY)' : 'CONFIRM WISH (FREE)'}
+              </button>
+
+              {canClearSeat && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (gameStarted) {
+                      clearMatchWish(activeSeat);
+                    } else {
+                      updatePlayer(activeSeat, { wishSet: false });
+                      showToast('✨ Pre-match Wish cleared.');
+                      close();
+                    }
+                  }}
+                  className="w-full cursor-pointer rounded-xl border border-[#0297DE]/40 bg-[#05121d] py-2 font-display text-xs font-bold text-[#94a3b8] hover:border-[#FC734D]/60 hover:text-[#ff8866]"
+                >
+                  🗑️ Clear Wish
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* 5. Seat Profile / Chat / Voice (Crystal Mirror-Glass Window) */}
       {activeModal === 'profile' && profileSeatIdx !== null && (() => {

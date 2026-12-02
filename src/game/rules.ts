@@ -12,6 +12,7 @@ export interface PlayerConfig {
   personality: 'Strategist' | 'Confidante' | 'Rival' | 'Rideordie';
   gender: 'male' | 'female';
   wish: [number, number];
+  wishSet?: boolean;
   icon?: string;
   xAdj: number;
   yAdj: number;

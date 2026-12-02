@@ -1225,7 +1225,7 @@ test('Online multiplayer enforces Wish 4-roll delay, wish change reset, and 1x N
       hostName: 'HostWish',
       timerConfig: { enabled: false, duration: 30 },
     });
-    await emitAck(guestSock, 'ludo:join_room', {
+    const joinRes = await emitAck(guestSock, 'ludo:join_room', {
       roomCode: createRes.roomCode,
       playerName: 'GuestWish',
     });
@@ -1299,12 +1299,34 @@ test('Online multiplayer enforces Wish 4-roll delay, wish change reset, and 1x N
     assert.deepEqual(room.match.dice, [5, 4]);
     assert.equal(room.seats[0].wishUsed, true);
 
-    // Further wish changes are rejected once wishUsed=true ("No More Wish")
+    // Guest can set and then clear their Wish before using it
+    const guestSetAck = await emitAck(guestSock, 'ludo:update_wish', {
+      token: joinRes.playerToken,
+      wish: [4, 3],
+    });
+    assert.equal(guestSetAck.success, true);
+    assert.equal(room.seats[1].wishSet, true);
+    assert.equal(room.seats[1].wishRollsRemaining, 4);
+
+    const guestClearAck = await emitAck(guestSock, 'ludo:update_wish', {
+      token: joinRes.playerToken,
+      clear: true,
+    });
+    assert.equal(guestClearAck.success, true);
+    assert.equal(room.seats[1].wishSet, false);
+    assert.equal(room.seats[1].wishRollsRemaining, 0);
+
+    // Further wish changes/clears are rejected once wishUsed=true ("✓ No More Wish")
     const lockedAck = await emitAck(hostSock, 'ludo:update_wish', {
       token: createRes.playerToken,
       wish: [3, 2],
     });
     assert.equal(lockedAck.success, false);
+    const lockedClearAck = await emitAck(hostSock, 'ludo:update_wish', {
+      token: createRes.playerToken,
+      clear: true,
+    });
+    assert.equal(lockedClearAck.success, false);
   } finally {
     hostSock?.disconnect();
     guestSock?.disconnect();

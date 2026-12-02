@@ -1216,9 +1216,29 @@ test('Wish flow enforces 4-roll delay, supports changing wish, and locks 1x per 
   assert.deepEqual(useGameStore.getState().dice, [4, 2]);
   assert.equal(useGameStore.getState().wishUsedThisMatch[0], true);
 
-  // Subsequent setMatchWish is blocked ("No More Wish")
+  // Subsequent setMatchWish & clearMatchWish are blocked ("✓ No More Wish")
   useGameStore.getState().setMatchWish(0, [3, 1]);
   assert.deepEqual(useGameStore.getState().players[0].wish, [4, 2]);
+  useGameStore.getState().clearMatchWish(0);
+  assert.equal(useGameStore.getState().wishUsedThisMatch[0], true);
+
+  // Pre-match Wish set on Seat 1 (human) starts match with 4-roll countdown; AI seat ignores wishSet; clearMatchWish works before rolling
+  const mixedPlayers = useGameStore.getState().players.map((p, i) => ({
+    ...p,
+    isAI: i !== 1,
+    wish: [6, 1] as [number, number],
+    wishSet: i === 1 || i === 0, // Seat 0 is AI so wishSet must be ignored
+  }));
+  useGameStore.setState({ players: mixedPlayers });
+  useGameStore.getState().startLocalMatch(false);
+  assert.equal(useGameStore.getState().wishSetThisMatch[0], false);
+  assert.equal(useGameStore.getState().wishRollsRemaining[0], 0);
+  assert.equal(useGameStore.getState().wishSetThisMatch[1], true);
+  assert.equal(useGameStore.getState().wishRollsRemaining[1], 4);
+  useGameStore.getState().clearMatchWish(1);
+  assert.equal(useGameStore.getState().wishSetThisMatch[1], false);
+  assert.equal(useGameStore.getState().wishRollsRemaining[1], 0);
+
   useGameStore.getState().exitMatchToMenu();
 });
 
