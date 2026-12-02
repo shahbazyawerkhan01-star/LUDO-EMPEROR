@@ -3,6 +3,7 @@ import { type NameplateScreenPos } from '../game/ludoScene';
 import {
   canMovePawn,
   evaluateRivalryState,
+  getFinalOutsideRunnerIdx,
   getLegalMoves,
   getPlayerColor,
   getPlayerProgressPercent,
@@ -102,6 +103,21 @@ function drawDie(
     ctx.strokeStyle = 'rgba(251, 146, 60, 0.55)';
     ctx.lineWidth = 3;
     ctx.strokeRect(pad + 2, pad + 2, s - 4, s - 4);
+  } else if (styleId === 'crown_royal') {
+    ctx.strokeStyle = 'rgba(253, 224, 71, 0.78)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(pad + 3, pad + 3, s - 6, s - 6);
+    ctx.fillStyle = 'rgba(254, 240, 138, 0.9)';
+    [
+      [0.18, 0.18],
+      [0.82, 0.18],
+      [0.18, 0.82],
+      [0.82, 0.82],
+    ].forEach(([px, py]) => {
+      ctx.beginPath();
+      ctx.arc(pad + s * px, pad + s * py, 1.6, 0, Math.PI * 2);
+      ctx.fill();
+    });
   }
 
   ctx.restore();
@@ -328,16 +344,18 @@ export const Hud: React.FC<HudProps> = ({
       : 0;
 
   const isLone = isLoneTokenOnTrack(pawns, currentPlayer);
+  const finalRunnerIdx = getFinalOutsideRunnerIdx(pawns, currentPlayer);
+  const combinedRunnerIdx = isLone
+    ? (pawns[currentPlayer]?.findIndex((p) => p.status === 'on-path') ?? -1)
+    : finalRunnerIdx;
   const combinedTotal = movesAvailable.reduce((a, b) => a + b, 0);
   const canCombinedMove =
     isMyTurn &&
     !turnAutoPlay &&
     hasRolled &&
-    isLone &&
+    combinedRunnerIdx >= 0 &&
     movesAvailable.length > 1 &&
-    pawns[currentPlayer]?.some(
-      (p, i) => p.status === 'on-path' && canMovePawn(pawns, currentPlayer, i, combinedTotal, dice, movesAvailable),
-    );
+    canMovePawn(pawns, currentPlayer, combinedRunnerIdx, combinedTotal, dice, movesAvailable);
 
   const isDoubleOrLucky = dice[0] === 6 && dice[1] === 6;
 
@@ -356,15 +374,13 @@ export const Hud: React.FC<HudProps> = ({
   );
 
   const handleCombinedMove = () => {
-    if (!canCombinedMove) return;
-    const lonePawnIdx = pawns[currentPlayer].findIndex((p) => p.status === 'on-path');
-    if (lonePawnIdx < 0) return;
+    if (!canCombinedMove || combinedRunnerIdx < 0) return;
     if (isOnline) {
-      if (useGameStore.getState().attemptOnlineMoveWithCoachCheck(lonePawnIdx, combinedTotal, 'combined')) {
-        multiplayerClient.movePawn(lonePawnIdx, combinedTotal, 'combined');
+      if (useGameStore.getState().attemptOnlineMoveWithCoachCheck(combinedRunnerIdx, combinedTotal, 'combined')) {
+        multiplayerClient.movePawn(combinedRunnerIdx, combinedTotal, 'combined');
       }
     } else {
-      useGameStore.getState().handleLocalCombinedMove(currentPlayer, lonePawnIdx);
+      useGameStore.getState().handleLocalCombinedMove(currentPlayer, combinedRunnerIdx);
     }
   };
 
@@ -791,7 +807,7 @@ export const Hud: React.FC<HudProps> = ({
           className="music-btn"
           style={
             prefs.musicId !== 'none' && (prefs.musicVolume ?? 0.45) > 0.005
-              ? { borderColor: '#f1c40f', boxShadow: '0 0 12px rgba(241, 196, 15, 0.5)' }
+              ? { borderColor: '#38bdf8', boxShadow: '0 0 12px rgba(2, 151, 222, 0.55)' }
               : { opacity: 0.72 }
           }
           title="Background Music"
@@ -806,19 +822,20 @@ export const Hud: React.FC<HudProps> = ({
           style={
             prefs.aiVoiceMuted
               ? {
-                  background: 'rgba(231, 76, 60, 0.85)',
-                  borderColor: '#ffb3ad',
+                  background: 'rgba(252, 115, 77, 0.85)',
+                  borderColor: '#ff8866',
                   color: '#ffffff',
                 }
               : speakingSeat !== null
                 ? {
-                    background: 'rgba(39, 174, 96, 0.45)',
-                    borderColor: '#f1c40f',
-                    boxShadow: '0 0 14px rgba(241, 196, 15, 0.75)',
+                    background: 'rgba(2, 151, 222, 0.45)',
+                    borderColor: '#38bdf8',
+                    boxShadow: '0 0 14px rgba(56, 189, 248, 0.75)',
                   }
                 : {
-                    background: 'rgba(22, 101, 52, 0.72)',
-                    borderColor: 'rgba(74, 222, 128, 0.75)',
+                    background: 'rgba(5, 18, 29, 0.86)',
+                    borderColor: 'rgba(2, 151, 222, 0.75)',
+                    color: '#38bdf8',
                   }
           }
           title={prefs.aiVoiceMuted ? 'Unmute AI Voices' : 'Mute AI Voices'}
@@ -834,7 +851,7 @@ export const Hud: React.FC<HudProps> = ({
             className="music-btn"
             style={
               isRecording
-                ? { background: '#e74c3c', borderColor: '#fff', animation: 'pulse-red-timer 0.5s infinite alternate' }
+                ? { background: '#FC734D', borderColor: '#fff', animation: 'pulse-red-timer 0.5s infinite alternate' }
                 : undefined
             }
             title="Voice Note"

@@ -1542,6 +1542,21 @@ export class RoomManager {
       });
     });
 
+    socket.on('ludo:skip_wish_cooldown', (payload, callback) => {
+      const auth = this.verifySender(socket, payload?.token);
+      if (!auth || auth.room.matchEnded || auth.seat.wishUsed || !auth.seat.wishSet) {
+        callback?.({ success: false, error: 'Wish cooldown skip is unavailable.' });
+        return;
+      }
+      auth.seat.wishRollsRemaining = 0;
+      auth.room.lastActivity = Date.now();
+      this.broadcastRoom(auth.room);
+      callback?.({
+        success: true,
+        wishRollsRemaining: 0,
+      });
+    });
+
     socket.on('ludo:update_name', (payload, callback) => {
       const auth = this.verifySender(socket, payload?.token || payload?.sessionToken);
       if (!auth || auth.room.started) {

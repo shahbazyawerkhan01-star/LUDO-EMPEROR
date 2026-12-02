@@ -141,7 +141,8 @@ export type BoardThemeId =
   | 'desert'
   | 'city'
   | 'volcano'
-  | 'arctic';
+  | 'arctic'
+  | 'royal_crown';
 
 export interface BoardTheme {
   name: string;
@@ -151,6 +152,7 @@ export interface BoardTheme {
   text: string;
   homeText: string;
   bgId: EnvironmentId;
+  gemsOnly?: boolean;
 }
 
 export const BOARD_THEMES: Record<string, BoardTheme> = {
@@ -253,6 +255,16 @@ export const BOARD_THEMES: Record<string, BoardTheme> = {
     homeText: '#ffffff',
     bgId: 'none',
   },
+  royal_crown: {
+    name: '👑 5-Way Royal Crown Board',
+    track: '#1c102b',
+    border: '#f1c40f',
+    safe: '#3b1d5e',
+    text: '#fef3c7',
+    homeText: '#fffbeb',
+    bgId: 'bg_golden_palace',
+    gemsOnly: true,
+  },
 };
 
 export const VALID_BOARD_THEME_IDS = new Set<string>(Object.keys(BOARD_THEMES));
@@ -263,6 +275,7 @@ export interface DiceStyle {
   dot: string;
   border: string;
   glow: string | null;
+  gemsOnly?: boolean;
 }
 
 export const DICE_STYLES: Record<string, DiceStyle> = {
@@ -276,6 +289,14 @@ export const DICE_STYLES: Record<string, DiceStyle> = {
   ice: { name: 'Ice Crystal', face: [224, 255, 255], dot: '#008b8b', border: '#67e8f9', glow: '#22d3ee' },
   dark: { name: 'Minimalist Dark', face: [26, 26, 26], dot: '#ffffff', border: '#52525b', glow: null },
   holographic: { name: 'Holographic Gem', face: [240, 248, 255], dot: '#da70d6', border: '#87ceeb', glow: '#f0abfc' },
+  crown_royal: {
+    name: '👑 5-Way Royal Crown Dice',
+    face: [46, 16, 78],
+    dot: '#fde047',
+    border: '#f1c40f',
+    glow: '#facc15',
+    gemsOnly: true,
+  },
 };
 
 export function hexToRgb(hex: string): [number, number, number] {
@@ -517,6 +538,10 @@ export function isSafeSpace(space: PathNode | undefined): boolean {
   return (space.c === 2 && space.r === 4) || (space.c === 0 && space.r === 3);
 }
 
+export function isPawnSafeHome(p: PawnState | undefined): boolean {
+  return !!p && (p.status === 'finished' || (p.status === 'on-path' && p.pos >= COLORED_PATH_START_POS));
+}
+
 export function isLoneTokenOnTrack(pawns: PawnState[][], pIdx: number): boolean {
   const playerPawns = pawns[pIdx];
   if (!playerPawns) return false;
@@ -525,6 +550,55 @@ export function isLoneTokenOnTrack(pawns: PawnState[][], pIdx: number): boolean 
     if (p.status === 'on-path') onPath++;
   }
   return onPath === 1;
+}
+
+export function getFinalOutsideRunnerIdx(pawns: PawnState[][], pIdx: number): number {
+  const playerPawns = pawns[pIdx];
+  if (!playerPawns || playerPawns.length !== 4) return -1;
+  let runnerIdx = -1;
+  for (let i = 0; i < playerPawns.length; i++) {
+    const p = playerPawns[i];
+    if (isPawnSafeHome(p)) continue;
+    if (p.status === 'on-path' && p.pos < COLORED_PATH_START_POS && runnerIdx === -1) {
+      runnerIdx = i;
+    } else {
+      return -1;
+    }
+  }
+  return runnerIdx;
+}
+
+function canAnyOtherPawnUseRemainingDie(
+  pawns: PawnState[][],
+  pIdx: number,
+  movingPawnIdx: number,
+  numSteps: number,
+  movesAvailable: number[],
+  pathLen: number,
+): boolean {
+  const playerPawns = pawns[pIdx];
+  if (!playerPawns) return false;
+  const remainingDice = [...movesAvailable];
+  const spentIdx = remainingDice.findIndex((s) => Number(s) === numSteps);
+  if (spentIdx >= 0) {
+    remainingDice.splice(spentIdx, 1);
+  }
+  if (remainingDice.length === 0) return false;
+
+  for (let i = 0; i < playerPawns.length; i++) {
+    if (i === movingPawnIdx) continue;
+    const other = playerPawns[i];
+    if (!other || other.status === 'finished') continue;
+    for (const rawStep of remainingDice) {
+      const step = Number(rawStep);
+      if (other.status === 'home') {
+        if (step === 6) return true;
+      } else if (other.status === 'on-path' && other.pos + step < pathLen) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 export function checkSevenRollConditions(pawns: PawnState[][], pIdx: number): boolean {
@@ -577,17 +651,29 @@ export function canMovePawn(
   if (pawn.status === 'finished') return false;
   if (pawn.pos + numSteps >= path.length) return false;
 
-  // Lone Token Rule: a single active runner can only enter coloured home path (>=64)
-  // or reach centre home (69) using the full remaining/combined moves (no single-die shortcut while another die remains unspent).
-  if (isLoneTokenOnTrack(pawns, pIdx)) {
-    const targetPos = pawn.pos + numSteps;
-    const entersColoredPath = pawn.pos < COLORED_PATH_START_POS && targetPos >= COLORED_PATH_START_POS;
-    const entersHome = targetPos === path.length - 1;
-    if (entersColoredPath || entersHome) {
-      const availableTotal = movesAvailable.length > 0
-        ? movesAvailable.reduce((a, b) => a + Number(b), 0)
-        : (dice.length > 0 ? dice.reduce((a, b) => a + Number(b), 0) : numSteps);
-      if (availableTotal > numSteps) {
+  // Full-Total Entry Rule:
+  // 1) A lone active runner on track can only enter coloured home path (>=64) or Centre Home (69)
+  //    using the full remaining/combined dice total.
+  // 2) Entering coloured home path (>=64) or Centre Home (69) is also blocked with unspent dice
+  //    if it would win the match immediately (all other 3 pawns already >=64) OR if no other pawn
+  //    can legally use the remaining die.
+  const targetPos = pawn.pos + numSteps;
+  const entersColoredPath = pawn.pos < COLORED_PATH_START_POS && targetPos >= COLORED_PATH_START_POS;
+  const entersHome = targetPos === path.length - 1;
+  if (entersColoredPath || entersHome) {
+    const availableTotal = movesAvailable.length > 0
+      ? movesAvailable.reduce((a, b) => a + Number(b), 0)
+      : (dice.length > 0 ? dice.reduce((a, b) => a + Number(b), 0) : numSteps);
+    if (availableTotal > numSteps) {
+      if (isLoneTokenOnTrack(pawns, pIdx)) {
+        return false;
+      }
+      const playerPawns = pawns[pIdx] || [];
+      const othersAllSafeHome = playerPawns.every((op, idx) => idx === pawnIdx || isPawnSafeHome(op));
+      if (othersAllSafeHome) {
+        return false;
+      }
+      if (!canAnyOtherPawnUseRemainingDie(pawns, pIdx, pawnIdx, numSteps, movesAvailable, path.length)) {
         return false;
       }
     }
@@ -631,9 +717,10 @@ export function resolvePawnTapMove(
   }
 
   const isLone = isLoneTokenOnTrack(pawns, pIdx);
+  const finalRunnerIdx = getFinalOutsideRunnerIdx(pawns, pIdx);
   const total = movesAvailable.reduce((a, b) => a + Number(b), 0);
   const canCombined =
-    isLone &&
+    (isLone || pawnIdx === finalRunnerIdx) &&
     movesAvailable.length > 1 &&
     canMovePawn(pawns, pIdx, pawnIdx, total, dice, movesAvailable);
 
@@ -677,10 +764,12 @@ export function canAnyPawnMove(
       if (canMovePawn(pawns, pIdx, i, steps, dice, movesAvailable)) return true;
     }
   }
-  if (isLoneTokenOnTrack(pawns, pIdx) && movesAvailable.length > 1) {
+  if (movesAvailable.length > 1) {
     const combined = movesAvailable.reduce((a, b) => a + Number(b), 0);
-    const loneIdx = pawns[pIdx].findIndex((p) => p.status === 'on-path');
-    if (loneIdx >= 0 && canMovePawn(pawns, pIdx, loneIdx, combined, dice, movesAvailable)) {
+    const runnerIdx = isLoneTokenOnTrack(pawns, pIdx)
+      ? pawns[pIdx].findIndex((p) => p.status === 'on-path')
+      : getFinalOutsideRunnerIdx(pawns, pIdx);
+    if (runnerIdx >= 0 && canMovePawn(pawns, pIdx, runnerIdx, combined, dice, movesAvailable)) {
       return true;
     }
   }
@@ -702,11 +791,13 @@ export function getLegalMoves(
       }
     }
   }
-  if (isLoneTokenOnTrack(pawns, pIdx) && movesAvailable.length > 1) {
+  if (movesAvailable.length > 1) {
     const combined = movesAvailable.reduce((a, b) => a + Number(b), 0);
-    const loneIdx = pawns[pIdx].findIndex((p) => p.status === 'on-path');
-    if (loneIdx >= 0 && canMovePawn(pawns, pIdx, loneIdx, combined, dice, movesAvailable)) {
-      options.push({ pawnIdx: loneIdx, dieIdx: 'combined', steps: combined });
+    const runnerIdx = isLoneTokenOnTrack(pawns, pIdx)
+      ? pawns[pIdx].findIndex((p) => p.status === 'on-path')
+      : getFinalOutsideRunnerIdx(pawns, pIdx);
+    if (runnerIdx >= 0 && canMovePawn(pawns, pIdx, runnerIdx, combined, dice, movesAvailable)) {
+      options.push({ pawnIdx: runnerIdx, dieIdx: 'combined', steps: combined });
     }
   }
   return options;

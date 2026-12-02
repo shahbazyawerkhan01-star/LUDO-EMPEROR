@@ -343,21 +343,21 @@ export const WhisperComposerModal: React.FC = () => {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        background: 'rgba(0, 0, 0, 0.55)',
-        backdropFilter: 'blur(5px)',
+        background: 'rgba(2, 7, 10, 0.65)',
+        backdropFilter: 'blur(6px)',
         padding: '16px',
       }}
     >
-      <div className="mirror-message-card modal-scroll flex max-h-[90vh] w-full max-w-[440px] flex-col gap-3.5 overflow-y-auto border-[#c084fc]/70">
+      <div className="mirror-message-card modal-scroll flex max-h-[90vh] w-full max-w-[440px] flex-col gap-3.5 overflow-y-auto border-[#c026ff]/65">
         {/* Header + Privacy Subtitle */}
-        <div className="flex items-start justify-between gap-2 border-b border-white/25 pb-3">
+        <div className="flex items-start justify-between gap-2 border-b border-[#0297DE]/30 pb-3">
           <div>
-            <h2 className="font-display text-xl font-bold text-[#e9d5ff]">
-              🤫 Private Voice Whisper
+            <h2 className="font-display text-xl font-bold text-[#f8fafc]">
+              🤫 <span className="text-[#c084fc]">Private Voice Whisper</span>
             </h2>
             <p
               className="mt-1 text-xs font-bold"
-              style={{ color: secretWhispers ? '#d8b4fe' : '#fde047' }}
+              style={{ color: secretWhispers ? '#d8b4fe' : '#38bdf8' }}
             >
               {secretWhispers
                 ? '🕶️ Hidden Mode (Room cannot see whispers)'
@@ -466,7 +466,7 @@ export const WhisperComposerModal: React.FC = () => {
           </div>
 
           {connectedHumanOpponents.length === 0 && (
-            <div className="rounded-xl border border-[#f1c40f]/45 bg-[#f1c40f]/10 px-3 py-2.5 text-xs font-semibold text-[#fde68a]">
+            <div className="rounded-xl border border-[#FC734D]/55 bg-[#FC734D]/15 px-3 py-2.5 text-xs font-semibold text-[#ff8866]">
               No connected human opponents available right now (AI bots and disconnected seats
               cannot receive whispers).
             </div>
@@ -475,18 +475,18 @@ export const WhisperComposerModal: React.FC = () => {
 
         {/* Inline Error */}
         {inlineError && (
-          <div className="rounded-xl border border-[#e74c3c]/70 bg-[#e74c3c]/25 px-3 py-2 text-xs font-bold text-[#ffd0cb]">
+          <div className="rounded-xl border border-[#FC734D]/75 bg-[#FC734D]/22 px-3 py-2 text-xs font-bold text-[#ff8866]">
             ⚠️ {inlineError}
           </div>
         )}
 
         {/* Mic Recording Bar + Live Meter */}
         {recording && (
-          <div className="space-y-2 rounded-2xl border border-[#e74c3c]/70 bg-black/45 p-3">
+          <div className="space-y-2 rounded-2xl border border-[#FC734D]/75 bg-[#02070A]/75 p-3">
             <div className="flex items-center justify-between text-xs font-bold">
-              <div className="flex items-center gap-2 text-[#ff8a80]">
+              <div className="flex items-center gap-2 text-[#ff8866]">
                 <span
-                  className="inline-block h-2.5 w-2.5 rounded-full bg-[#e74c3c]"
+                  className="inline-block h-2.5 w-2.5 rounded-full bg-[#FC734D]"
                   style={{ animation: 'pulse-red-timer 0.55s infinite alternate' }}
                 />
                 <span>Recording private whisper...</span>

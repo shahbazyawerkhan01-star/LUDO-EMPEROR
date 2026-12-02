@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   applyLucky7IfEligible,
   BACKGROUNDS,
@@ -14,6 +16,7 @@ import {
   cloneDefaultPlayers,
   COLORED_PATH_START_POS,
   createEmptyGrudges,
+  DICE_STYLES,
   createInitialPawns,
   createInitialPlayerStats,
   createSeededRng,
@@ -24,6 +27,7 @@ import {
   extractPlayerEmoji,
   extractPlayerInitial,
   getContrastPipColor,
+  getFinalOutsideRunnerIdx,
   getLegalMoves,
   getPawnPath,
   getPlayerColor,
@@ -69,7 +73,15 @@ import {
   drawFullScreenTokenCelebration,
   getTokenDisplayBadge,
 } from '../src/game/tokenCanvasPreview';
-import { getDefaultPreferences } from '../src/sdk/runSdk';
+import {
+  computeMarvelShaderUniforms,
+  getHeroCameraShakeOffset,
+  MARVEL_FRAGMENT_SHADER_SRC,
+  MARVEL_HERO_SHADER_INDEX,
+  MARVEL_VERTEX_SHADER_SRC,
+  renderMarvelHero2DFallback,
+} from '../src/game/marvelVictoryShader';
+import { getDefaultPreferences, runSdk } from '../src/sdk/runSdk';
 import {
   AD_FREE_GRACE_MS,
   getAdGraceRemainingMs,
@@ -88,23 +100,31 @@ import {
   claimDailyMissionsChest,
   claimDailyReward,
   createInitialProgression,
+  DAILY_MISSION_POOL,
+  DAILY_STREAK_STEP_GEMS,
   formatCooldownHHMMSS,
   getCategoryUnlockCounts,
+  getDailyChestPreview,
   getDailyRewardStatus,
   getItemGemCost,
   getLocalDateKey,
   getTimeUntilLocalMidnightMs,
+  isGemsOnlyItem,
   isItemUnlocked,
   loadProgression,
+  MAX_STREAK_BONUS_GEMS,
   pickDailyMissionsForDate,
   PROGRESSION_STORAGE_KEY,
   recordBonusAdProgress,
   recordMatchEndMissions,
   recordMissionProgress,
   refreshDailyMissionsForDate,
+  resetIncompleteMatchScopedMissions,
+  syncMatchScopedMissionProgress,
   UNLOCK_ROTATION_ORDER,
   unlockItemWithGems,
   unlockSpecificItem,
+  WISH_GEM_COST,
 } from '../src/sdk/progression';
 import {
   clearMatchHistory,
@@ -685,8 +705,11 @@ test('Classic backgrounds restored, 10 Board Worlds active, and original non-dup
     'city',
     'volcano',
     'arctic',
+    'royal_crown',
   ];
   assert.deepEqual(Object.keys(BOARD_THEMES), expectedBoardIds);
+  assert.equal(BOARD_THEMES.royal_crown.gemsOnly, true);
+  assert.equal(DICE_STYLES.crown_royal.gemsOnly, true);
   assert.equal(VALID_ENVIRONMENT_IDS.has('studio_dark'), false);
   assert.equal(VALID_ENVIRONMENT_IDS.has('env_jungle'), false);
   assert.equal(VALID_ENVIRONMENT_IDS.has('bg_led_display'), true);
@@ -694,11 +717,12 @@ test('Classic backgrounds restored, 10 Board Worlds active, and original non-dup
   assert.equal(DEFAULT_ENVIRONMENT_ID, 'none');
   assert.equal(getDefaultPreferences().backgroundId, DEFAULT_ENVIRONMENT_ID);
 
-  // All 10 bundled BGM tracks + none + custom (12 options total)
+  // All 10 bundled BGM tracks + Superhero Orchestra + none + custom (13 options total)
   assert.deepEqual(
     MUSIC_TRACKS.map((t) => t.id),
     [
       'none',
+      'heroic-cinema',
       'bgm_classic_ludo',
       'bgm_royal_ambience',
       'bgm_modern_beats',
@@ -1595,22 +1619,25 @@ test('All 20 Gen-Z dialogue packs contain 10 authentic lines per event with male
   assert.ok(genderedIdx >= 0, 'ur.json turn should contain gendered male/female phrasing');
 });
 
-test('Marvel Heroes tokens support all 10 hero styles, locomotion modes, Ad-Locks, and full-screen celebrations', () => {
-  // hero_mix resolves 5 distinct Marvel heroes across seats 0..4
+test('Marvel Heroes tokens support all 10 hero styles, locomotion modes, Superhero Orchestra BGM, portraits, and WebGL shader celebrations', () => {
+  // hero_mix resolves 5 distinct Marvel heroes across seats 0..4 including Hulk
   const heroMix = [0, 1, 2, 3, 4].map((seat) => resolveCharacterId('hero_mix', seat));
   assert.equal(new Set(heroMix).size, 5);
+  assert.deepEqual(heroMix, ['hero_iron', 'hero_spidey', 'hero_cap', 'hero_thor', 'hero_hulk']);
   assert.equal(heroMix.every((id) => isMarvelHeroCharacter(id)), true);
 
-  // Locomotion classification for Marvel heroes
+  // Movie-accurate locomotion classification for Marvel heroes
   for (const flyer of ['hero_iron', 'hero_thor', 'hero_strange', 'hero_scarlet'] as const) {
     assert.equal(getTokenLocomotionMode(flyer), 'fly');
   }
-  for (const jumper of ['hero_hulk', 'hero_spidey'] as const) {
-    assert.equal(getTokenLocomotionMode(jumper), 'jump');
-  }
+  assert.equal(getTokenLocomotionMode('hero_spidey'), 'swing');
+  assert.equal(getTokenLocomotionMode('hero_hulk'), 'leap');
   for (const walker of ['hero_cap', 'hero_panther', 'hero_widow', 'hero_wolverine'] as const) {
     assert.equal(getTokenLocomotionMode(walker), 'walk');
   }
+
+  // Superhero Orchestra BGM track is registered and persists via runSdk
+  assert.ok(MUSIC_TRACKS.some((t) => t.id === 'heroic-cinema'));
 
   // Ad-unlock progression locks hero_mix and all 10 Marvel heroes initially, and unlocks per-item cleanly
   let prog = createInitialProgression(getDefaultPreferences());
@@ -1623,8 +1650,48 @@ test('Marvel Heroes tokens support all 10 hero styles, locomotion modes, Ad-Lock
   useGameStore.setState({ progression: prog, prefs: getDefaultPreferences() });
   useGameStore.getState().updatePrefs({ tokenStyle: 'hero_thor' });
   assert.equal(useGameStore.getState().prefs.tokenStyle, 'default');
+
+  // Equipping Marvel hero auto-activates Superhero Orchestra when music is none or classic default
   useGameStore.getState().updatePrefs({ tokenStyle: 'hero_iron' });
   assert.equal(useGameStore.getState().prefs.tokenStyle, 'hero_iron');
+  assert.equal(useGameStore.getState().prefs.musicId, 'heroic-cinema');
+
+  // Explicit custom music preference is preserved when switching Marvel hero
+  useGameStore.getState().updatePrefs({ musicId: 'bgm_royal_ambience' });
+  prog = unlockSpecificItem(prog, 'tokens', 'hero_hulk');
+  useGameStore.setState({ progression: prog });
+  useGameStore.getState().updatePrefs({ tokenStyle: 'hero_hulk' });
+  assert.equal(useGameStore.getState().prefs.musicId, 'bgm_royal_ambience');
+
+  // runSdk.loadPreferences accepts and preserves heroic-cinema
+  const prevStorage = (globalThis as { localStorage?: Storage }).localStorage;
+  const mem = new Map<string, string>();
+  const mockStorage: Storage = {
+    get length() {
+      return mem.size;
+    },
+    clear: () => mem.clear(),
+    getItem: (k: string) => (mem.has(k) ? mem.get(k)! : null),
+    key: (idx: number) => Array.from(mem.keys())[idx] ?? null,
+    removeItem: (k: string) => mem.delete(k),
+    setItem: (k: string, v: string) => mem.set(k, String(v)),
+  };
+  Object.defineProperty(globalThis, 'localStorage', { value: mockStorage, configurable: true, writable: true });
+  try {
+    runSdk.savePreferences({ ...getDefaultPreferences(), musicId: 'heroic-cinema', tokenStyle: 'hero_iron' });
+    const loadedPrefs = runSdk.loadPreferences();
+    assert.equal(loadedPrefs.musicId, 'heroic-cinema');
+  } finally {
+    if (prevStorage) {
+      Object.defineProperty(globalThis, 'localStorage', { value: prevStorage, configurable: true, writable: true });
+    } else {
+      delete (globalThis as { localStorage?: Storage }).localStorage;
+    }
+  }
+
+  // Reset musicId back to none and re-equip hero_iron cleanly
+  useGameStore.getState().updatePrefs({ tokenStyle: 'default', musicId: 'none' });
+  useGameStore.getState().updatePrefs({ tokenStyle: 'hero_iron' });
 
   // AI opponents stay within Marvel hero pool when human selects a Marvel hero
   const players = [
@@ -1679,6 +1746,7 @@ test('Marvel Heroes tokens support all 10 hero styles, locomotion modes, Ad-Lock
       isMovable: true,
       isMoving: true,
       stepFraction: 0.5,
+      moveProgress: 0.55,
       travelPhase: 2.1,
       bounce: 2,
       flightLift: 6,
@@ -1688,7 +1756,7 @@ test('Marvel Heroes tokens support all 10 hero styles, locomotion modes, Ad-Lock
   }
   assert.ok(drawOps > 200);
 
-  // Full-screen Canvas2D token celebration renders Classic + Marvel + Animal + Human cleanly & store triggers Spotlight
+  // Full-screen Canvas2D hero portraits + Classic/Animal/Human + WebGL shader fallback render cleanly across all 10 heroes
   let canvasOps = 0;
   const mockCtx2d = {
     clearRect: () => {},
@@ -1720,7 +1788,24 @@ test('Marvel Heroes tokens support all 10 hero styles, locomotion modes, Ad-Lock
     set globalAlpha(_v: number) {},
   } as unknown as CanvasRenderingContext2D;
 
-  for (const sampleId of [null, 'hero_iron', 'hero_thor', 'animal_lion', 'ninja_fighter'] as const) {
+  for (const h of MARVEL_HERO_TOKENS) {
+    drawFullScreenTokenCelebration(mockCtx2d, 1280, 720, {
+      charId: h.id,
+      gender: 'boy',
+      colorHex: 0xf1c40f,
+      nowMs: 2500,
+      celebrateKind: 'center_home',
+      intensity: 1,
+    });
+    renderMarvelHero2DFallback(mockCtx2d, 1280, 720, {
+      heroId: h.id,
+      elapsedMs: 420,
+      surgeStrength: 0.8,
+    });
+    const uniforms = computeMarvelShaderUniforms(h.id, 1280, 720, 420, 0.8, false);
+    assert.equal(uniforms.u_heroIndex, MARVEL_HERO_SHADER_INDEX[h.id].index);
+  }
+  for (const sampleId of [null, 'animal_lion', 'ninja_fighter'] as const) {
     drawFullScreenTokenCelebration(mockCtx2d, 1280, 720, {
       charId: sampleId,
       gender: 'boy',
@@ -1730,7 +1815,15 @@ test('Marvel Heroes tokens support all 10 hero styles, locomotion modes, Ad-Lock
       intensity: 1,
     });
   }
-  assert.ok(canvasOps > 40);
+  assert.ok(canvasOps > 250);
+  assert.ok(MARVEL_VERTEX_SHADER_SRC.includes('gl_Position'));
+  assert.ok(MARVEL_FRAGMENT_SHADER_SRC.includes('gl_FragColor'));
+
+  // Physical camera shake is active for Hulk smash impact and strictly 0 under prefers-reduced-motion
+  const hulkShake = getHeroCameraShakeOffset('hero_hulk', 40, false);
+  assert.ok(Math.abs(hulkShake.x) > 0 || Math.abs(hulkShake.y) > 0);
+  assert.deepEqual(getHeroCameraShakeOffset('hero_hulk', 40, true), { x: 0, y: 0, rotDeg: 0 });
+
   assert.equal(getTokenDisplayBadge('hero_iron').title, 'Iron Man');
   assert.equal(getTokenDisplayBadge(null).title, 'Classic Champion');
 
@@ -1960,16 +2053,16 @@ test('Daily Missions handle deterministic tasks, midnight rollover, progress cap
     assert.equal(prog.dailyMissions.dateKey, k1);
     assert.equal(areAllDailyMissionsComplete(prog, day1), false);
 
-    // Force-test all 5 task types cleanly with capping
+    // Force-test classic + 5-way tasks cleanly with capping (sum = 25 + 25 + 20 = 70)
     prog = {
       ...prog,
       dailyMissions: {
         dateKey: k1,
         claimedAll: false,
         tasks: [
-          { id: 'capture', title: 'Capture 2 opponent tokens', emoji: '⚔️', progress: 0, target: 2 },
-          { id: 'lucky7', title: 'Roll a Lucky 7', emoji: '✨', progress: 0, target: 1 },
-          { id: 'play', title: 'Play 2 matches', emoji: '🎲', progress: 0, target: 2 },
+          { id: 'capture', title: 'Capture 2 opponent tokens', emoji: '⚔️', progress: 0, target: 2, gems: 25 },
+          { id: 'lucky7', title: 'Roll a Lucky 7', emoji: '✨', progress: 0, target: 1, gems: 25 },
+          { id: 'play', title: 'Play 2 matches', emoji: '🎲', progress: 0, target: 2, gems: 20 },
         ],
       },
     };
@@ -1991,12 +2084,14 @@ test('Daily Missions handle deterministic tasks, midnight rollover, progress cap
     assert.equal(prog.dailyMissions.tasks.find((t) => t.id === 'play')?.progress, 2);
     assert.equal(areAllDailyMissionsComplete(prog, day1), true);
 
+    // Day 1 chest: Missions (70) + Base (50) + Day 1 Streak (10) = 130
+    const expectedDay1Gems = 70 + BASE_CHEST_GEMS + DAILY_STREAK_STEP_GEMS;
     const claim1 = claimDailyMissionsChest(prog, day1);
     assert.equal(claim1.claimed, true);
     assert.equal(claim1.newStreak, 1);
-    assert.equal(claim1.gemsAwarded, BASE_CHEST_GEMS);
+    assert.equal(claim1.gemsAwarded, expectedDay1Gems);
     assert.equal(claim1.nextState.dailyStreak.count, 1);
-    assert.equal(claim1.nextState.dailyStreak.streakCurrency, BASE_CHEST_GEMS);
+    assert.equal(claim1.nextState.dailyStreak.streakCurrency, expectedDay1Gems);
     assert.equal(claim1.nextState.bonusAdProgress, 1);
     assert.equal(claim1.nextState.dailyMissions.claimedAll, true);
 
@@ -2014,7 +2109,7 @@ test('Daily Missions handle deterministic tasks, midnight rollover, progress cap
     const reloadedDay2 = loadProgression(getDefaultPreferences(), day2);
     assert.equal(reloadedDay2.dailyMissions.dateKey, k2);
 
-    // Complete all tasks on day2 -> streak increments to 2 and bonus is BASE + 5
+    // Complete all tasks on day2 -> streak increments to 2 and bonus is Day 2 * 10 = +20
     const readyDay2: typeof rolledDay2 = {
       ...rolledDay2,
       dailyMissions: {
@@ -2022,14 +2117,18 @@ test('Daily Missions handle deterministic tasks, midnight rollover, progress cap
         tasks: rolledDay2.dailyMissions.tasks.map((t) => ({ ...t, progress: t.target })),
       },
     };
+    const previewDay2 = getDailyChestPreview(readyDay2, day2);
+    assert.equal(previewDay2.streakBonusGems, 20);
     const claim2 = claimDailyMissionsChest(readyDay2, day2);
     assert.equal(claim2.claimed, true);
     assert.equal(claim2.newStreak, 2);
-    assert.equal(claim2.gemsAwarded, BASE_CHEST_GEMS + 5);
-    assert.equal(claim2.nextState.dailyStreak.streakCurrency, BASE_CHEST_GEMS * 2 + 5);
+    assert.equal(claim2.gemsAwarded, previewDay2.totalGems);
+    assert.equal(claim2.nextState.dailyStreak.streakCurrency, expectedDay1Gems + previewDay2.totalGems);
 
-    // 4. Skipping day 3 and claiming on day 4 resets streak to 1 (keeps accumulated gems)
+    // 4. Skipping day 3 resets streak immediately to 0 upon day4 rollover while preserving saved Gems; claiming starts Day 1 (+10)
     const rolledDay4 = refreshDailyMissionsForDate(claim2.nextState, day4);
+    assert.equal(rolledDay4.dailyStreak.count, 0);
+    assert.equal(rolledDay4.dailyStreak.streakCurrency, expectedDay1Gems + previewDay2.totalGems);
     const readyDay4: typeof rolledDay4 = {
       ...rolledDay4,
       dailyMissions: {
@@ -2040,9 +2139,10 @@ test('Daily Missions handle deterministic tasks, midnight rollover, progress cap
     const claim4 = claimDailyMissionsChest(readyDay4, day4);
     assert.equal(claim4.claimed, true);
     assert.equal(claim4.newStreak, 1);
+    assert.equal(claim4.streakBonus, 10);
 
     // 5. Streak Gems direct unlock across catalog categories
-    const gemBalanceBefore = claim4.nextState.dailyStreak.streakCurrency; // 95
+    const gemBalanceBefore = claim4.nextState.dailyStreak.streakCurrency;
     const failExpensive = unlockItemWithGems(
       {
         ...claim4.nextState,
@@ -2055,6 +2155,7 @@ test('Daily Missions handle deterministic tasks, midnight rollover, progress cap
     assert.equal(failExpensive.reason, 'insufficient_gems');
 
     const ironCost = getItemGemCost('tokens', 'hero_iron');
+    assert.equal(ironCost, 95);
     assert.ok(gemBalanceBefore >= ironCost);
     const buyIron = unlockItemWithGems(claim4.nextState, 'tokens', 'hero_iron', day4);
     assert.equal(buyIron.unlocked, true);
@@ -2069,12 +2170,12 @@ test('Daily Missions handle deterministic tasks, midnight rollover, progress cap
       dailyMissions: {
         ...nowProg.dailyMissions,
         tasks: [
-          { id: 'lucky7', title: 'Roll a Lucky 7', emoji: '✨', progress: 0, target: 1 },
-          { id: 'capture', title: 'Capture 2 opponent tokens', emoji: '⚔️', progress: 0, target: 2 },
-          { id: 'play', title: 'Play 2 matches', emoji: '🎲', progress: 0, target: 2 },
+          { id: 'lucky7', title: 'Roll a Lucky 7', emoji: '✨', progress: 0, target: 1, gems: 25 },
+          { id: 'capture', title: 'Capture 2 opponent tokens', emoji: '⚔️', progress: 0, target: 2, gems: 25 },
+          { id: 'play', title: 'Play 2 matches', emoji: '🎲', progress: 0, target: 2, gems: 20 },
         ],
       },
-      dailyStreak: { count: 0, lastCompletedDateKey: null, streakCurrency: 60 },
+      dailyStreak: { count: 0, lastCompletedDateKey: null, streakCurrency: 90 },
     };
     const players = cloneDefaultPlayers();
     const prevPawns = createInitialPawns();
@@ -2179,6 +2280,404 @@ test('Daily Missions handle deterministic tasks, midnight rollover, progress cap
     }
   }
 });
+
+test('Daily Missions modal backdrop CSS and local gameplay mission tracking + chest claim work end-to-end', () => {
+  const appCss = fs.readFileSync(path.resolve(process.cwd(), 'src/styles/app.css'), 'utf8');
+  const backdropMatch = /#modals-backdrop\s*\{([^}]+)\}/.exec(appCss);
+  assert.ok(backdropMatch, '#modals-backdrop CSS rule must exist in src/styles/app.css');
+  assert.match(backdropMatch[1], /position:\s*absolute/i);
+  assert.match(backdropMatch[1], /inset:\s*0/i);
+  assert.match(backdropMatch[1], /z-index:\s*4000/i);
+
+  const prevStorage = (globalThis as { localStorage?: Storage }).localStorage;
+  const mem = new Map<string, string>();
+  const mockStorage: Storage = {
+    get length() {
+      return mem.size;
+    },
+    clear: () => mem.clear(),
+    getItem: (k: string) => (mem.has(k) ? mem.get(k)! : null),
+    key: (idx: number) => Array.from(mem.keys())[idx] ?? null,
+    removeItem: (k: string) => {
+      mem.delete(k);
+    },
+    setItem: (k: string, v: string) => {
+      mem.set(k, String(v));
+    },
+  };
+  (globalThis as { localStorage?: Storage }).localStorage = mockStorage;
+
+  try {
+    const nowProg = createInitialProgression(getDefaultPreferences(), Date.now());
+    const localTasksProg: typeof nowProg = {
+      ...nowProg,
+      dailyMissions: {
+        ...nowProg.dailyMissions,
+        claimedAll: false,
+        tasks: [
+          { id: 'capture', title: 'Capture 2 opponent tokens', emoji: '⚔️', progress: 0, target: 2, gems: 25 },
+          { id: 'center_home', title: 'Move 1 token to Center Home', emoji: '🏠', progress: 0, target: 1, gems: 25 },
+          { id: 'win', title: 'Win 1 match', emoji: '🏆', progress: 0, target: 1, gems: 30 },
+        ],
+      },
+      dailyStreak: { count: 0, lastCompletedDateKey: null, streakCurrency: 0 },
+    };
+
+    const players = cloneDefaultPlayers();
+    const pawns = createInitialPawns();
+    // Seat 0 pawn 0 is 3 steps from Center Home (66 -> 69) and pawn 1 captures Seat 1 pawn 0 on step 1
+    pawns[0][0] = { status: 'on-path', pos: CENTER_HOME_POS - 3 };
+    pawns[0][1] = { status: 'on-path', pos: 0 };
+    pawns[0][2] = { status: 'finished', pos: CENTER_HOME_POS };
+    pawns[0][3] = { status: 'finished', pos: CENTER_HOME_POS };
+    const seat0Path = getPawnPath(0);
+    const targetSq = seat0Path[6];
+    pawns[0][1] = { status: 'on-path', pos: 5 };
+    const seat1Path = getPawnPath(1);
+    const seat1Pos = seat1Path.findIndex(
+      (c) => c.arm === targetSq.arm && c.c === targetSq.c && c.r === targetSq.r,
+    );
+    const seat2Path = getPawnPath(2);
+    const seat2Pos = seat2Path.findIndex(
+      (c) => c.arm === targetSq.arm && c.c === targetSq.c && c.r === targetSq.r,
+    );
+    assert.ok(seat1Pos >= 0 && seat2Pos >= 0);
+    pawns[1][0] = { status: 'on-path', pos: seat1Pos };
+    pawns[2][0] = { status: 'on-path', pos: seat2Pos };
+
+    useGameStore.setState({
+      screen: 'playing',
+      isOnline: false,
+      gameStarted: true,
+      matchOver: false,
+      currentPlayer: 0,
+      hasRolled: true,
+      isRolling: false,
+      turnAutoPlay: false,
+      dice: [1, 3],
+      movesAvailable: [1, 3],
+      selectedDieIndex: 0,
+      userSelectedDie: true,
+      players,
+      pawns,
+      playerStats: createInitialPlayerStats(),
+      progression: localTasksProg,
+      matchId: 'local_missions_e2e',
+      matchStartedAt: Date.now() - 10000,
+    });
+
+    // Capture 2 stacked opponent tokens on square 1 -> completes 'capture' (2/2) with +25 💎 toast
+    useGameStore.getState().handleLocalPawnTap(0, 1);
+    assert.equal(
+      useGameStore.getState().progression.dailyMissions.tasks.find((t) => t.id === 'capture')?.progress,
+      2,
+    );
+    assert.match(useGameStore.getState().toastText || '', /Mission Complete.*\+25/i);
+
+    // Move pawn 0 by 3 into Center Home -> completes 'center_home' (1/1)
+    useGameStore.setState({ selectedDieIndex: 0, userSelectedDie: true });
+    useGameStore.getState().handleLocalPawnTap(0, 0);
+    assert.equal(
+      useGameStore.getState().progression.dailyMissions.tasks.find((t) => t.id === 'center_home')?.progress,
+      1,
+    );
+
+    // Move remaining pawn into Center Home to win the match -> completes 'win' (1/1)
+    const nextPawnsForWin = useGameStore.getState().pawns.map((row) => row.map((p) => ({ ...p })));
+    nextPawnsForWin[0][1] = { status: 'on-path', pos: CENTER_HOME_POS - 1 };
+    useGameStore.setState({
+      currentPlayer: 0,
+      hasRolled: true,
+      isRolling: false,
+      turnAutoPlay: false,
+      dice: [1, 3],
+      movesAvailable: [1],
+      selectedDieIndex: 0,
+      userSelectedDie: true,
+      pawns: nextPawnsForWin,
+    });
+    useGameStore.getState().handleLocalPawnTap(0, 1);
+    assert.equal(
+      useGameStore.getState().progression.dailyMissions.tasks.find((t) => t.id === 'win')?.progress,
+      1,
+    );
+
+    const claimRes = useGameStore.getState().claimDailyMissionsChestAction();
+    assert.equal(claimRes.claimed, true);
+    // Sum(25+25+30=80) + Base(50) + Day1(10) = 140
+    assert.equal(claimRes.gemsAwarded, 80 + BASE_CHEST_GEMS + DAILY_STREAK_STEP_GEMS);
+    assert.equal(claimRes.newStreak, 1);
+
+    useGameStore.getState().exitMatchToMenu();
+  } finally {
+    if (prevStorage === undefined) {
+      delete (globalThis as { localStorage?: Storage }).localStorage;
+    } else {
+      (globalThis as { localStorage?: Storage }).localStorage = prevStorage;
+    }
+  }
+});
+
+test('5-Way Daily Missions pool, match-scoped capture3_5way, Streak Day 5+ cap, updated Gem Shop prices, hero_mix_4, Gems-only royal items, and 20-Gem Lucky Wish spend work correctly', () => {
+  const prevStorage = (globalThis as { localStorage?: Storage }).localStorage;
+  const mem = new Map<string, string>();
+  const mockStorage: Storage = {
+    get length() {
+      return mem.size;
+    },
+    clear: () => mem.clear(),
+    getItem: (k: string) => (mem.has(k) ? mem.get(k)! : null),
+    key: (idx: number) => Array.from(mem.keys())[idx] ?? null,
+    removeItem: (k: string) => {
+      mem.delete(k);
+    },
+    setItem: (k: string, v: string) => {
+      mem.set(k, String(v));
+    },
+  };
+  (globalThis as { localStorage?: Storage }).localStorage = mockStorage;
+
+  try {
+    // 1. 8-task pool & exact Gem pricing tier verification
+    assert.equal(DAILY_MISSION_POOL.length, 8);
+    assert.deepEqual(
+      DAILY_MISSION_POOL.map((m) => m.id),
+      ['win', 'capture', 'lucky7', 'center_home', 'play', 'play_5way', 'capture3_5way', 'top2_5way'],
+    );
+    assert.equal(getItemGemCost('backgrounds', 'bg_golden_palace'), 60);
+    assert.equal(getItemGemCost('diceLayouts', 'neon'), 65);
+    assert.equal(getItemGemCost('boardLayouts', 'jungle'), 75);
+    assert.equal(getItemGemCost('tokens', 'animal_lion'), 80);
+    assert.equal(getItemGemCost('tokens', 'sprinter_man'), 80);
+    assert.equal(getItemGemCost('tokens', 'hero_spidey'), 95);
+    assert.equal(getItemGemCost('tokens', 'hero_mix_4'), 120);
+    assert.equal(getItemGemCost('tokens', 'hero_mix'), 145);
+    assert.equal(getItemGemCost('tokens', 'animal_mix'), 145);
+    assert.equal(getItemGemCost('tokens', 'squad_mix'), 145);
+    assert.equal(getItemGemCost('boardLayouts', 'royal_crown'), 350);
+    assert.equal(getItemGemCost('diceLayouts', 'crown_royal'), 350);
+
+    // 2. hero_mix_4 renders 4 distinct Marvel heroes across seats 0..3 and wraps safely for seat 4
+    const packSeats = [0, 1, 2, 3, 4].map((s) => resolveCharacterId('hero_mix_4', s));
+    assert.equal(new Set(packSeats.slice(0, 4)).size, 4);
+    assert.ok(packSeats[4], '5th seat wraps cleanly without null');
+
+    // 3. 5-Way specific missions: play_5way, top2_5way, and match-scoped capture3_5way
+    const day5 = new Date(2026, 6, 15, 14, 0, 0).getTime();
+    const yesterdayKey = getLocalDateKey(new Date(2026, 6, 14, 14, 0, 0).getTime());
+    const todayKey = getLocalDateKey(day5);
+    let prog = createInitialProgression(getDefaultPreferences(), day5);
+    prog = {
+      ...prog,
+      dailyMissions: {
+        dateKey: todayKey,
+        claimedAll: false,
+        tasks: [
+          { id: 'play_5way', title: 'Play a 5-Way match', emoji: '🎯', progress: 0, target: 1, gems: 25 },
+          {
+            id: 'capture3_5way',
+            title: 'Capture 3 opponent tokens in a 5-Way match',
+            emoji: '💥',
+            progress: 0,
+            target: 3,
+            gems: 30,
+          },
+          { id: 'top2_5way', title: 'Finish Top 2 in a 5-Way match', emoji: '🥈', progress: 0, target: 1, gems: 25 },
+        ],
+      },
+      dailyStreak: { count: 5, lastCompletedDateKey: yesterdayKey, streakCurrency: 0 },
+    };
+
+    // 2 captures mid-match -> 2/3, then match ends with only 2 captures -> resets incomplete 2/3 to 0!
+    prog = syncMatchScopedMissionProgress(prog, 'capture3_5way', 2, day5).nextState;
+    assert.equal(prog.dailyMissions.tasks.find((t) => t.id === 'capture3_5way')?.progress, 2);
+    prog = recordMatchEndMissions(
+      prog,
+      'local:5way_1:100',
+      { won: false, is5Way: true, rank: 2, matchCaptures: 2 },
+      day5,
+    ).nextState;
+    assert.equal(prog.dailyMissions.tasks.find((t) => t.id === 'play_5way')?.progress, 1);
+    assert.equal(prog.dailyMissions.tasks.find((t) => t.id === 'top2_5way')?.progress, 1);
+    assert.equal(prog.dailyMissions.tasks.find((t) => t.id === 'capture3_5way')?.progress, 0);
+
+    // Partial captures also reset cleanly if a fresh match starts without finishing the prior one
+    prog = syncMatchScopedMissionProgress(prog, 'capture3_5way', 2, day5).nextState;
+    prog = resetIncompleteMatchScopedMissions(prog, day5);
+    assert.equal(prog.dailyMissions.tasks.find((t) => t.id === 'capture3_5way')?.progress, 0);
+
+    // 3 captures in a single 5-Way match completes capture3_5way (3/3) and stays completed
+    prog = syncMatchScopedMissionProgress(prog, 'capture3_5way', 3, day5).nextState;
+    assert.equal(prog.dailyMissions.tasks.find((t) => t.id === 'capture3_5way')?.progress, 3);
+    assert.equal(areAllDailyMissionsComplete(prog, day5), true);
+
+    // Streak Day 6 caps bonus at +50 💎 -> 80 (missions) + 50 (base) + 50 (streak cap) = 180 💎
+    const chest5 = claimDailyMissionsChest(prog, day5);
+    assert.equal(chest5.claimed, true);
+    assert.equal(chest5.newStreak, 6);
+    assert.equal(chest5.streakBonus, MAX_STREAK_BONUS_GEMS);
+    assert.equal(chest5.gemsAwarded, 80 + BASE_CHEST_GEMS + MAX_STREAK_BONUS_GEMS);
+
+    // 4. Royal Crown Board & Dice are Gems-Only: excluded from Free Daily Spin & Bonus Spin rotation
+    assert.equal(isGemsOnlyItem('boardLayouts', 'royal_crown'), true);
+    assert.equal(isGemsOnlyItem('diceLayouts', 'crown_royal'), true);
+    let spinState = createInitialProgression(getDefaultPreferences(), day5);
+    for (let i = 0; i < 60; i++) {
+      const spin = claimDailyReward(spinState, day5 + i * 25 * 60 * 60 * 1000);
+      if (!spin.unlockedItem) break;
+      spinState = spin.nextState;
+    }
+    assert.equal(isItemUnlocked(spinState, 'boardLayouts', 'royal_crown'), false);
+    assert.equal(isItemUnlocked(spinState, 'diceLayouts', 'crown_royal'), false);
+    assert.equal(getDailyRewardStatus(spinState, day5 + 70 * 25 * 60 * 60 * 1000).allUnlocked, true);
+
+    // Purchase royal_crown exclusively with 350 Gems
+    const richState: typeof spinState = {
+      ...spinState,
+      dailyStreak: { count: 6, lastCompletedDateKey: todayKey, streakCurrency: 400 },
+    };
+    const buyRoyal = unlockItemWithGems(richState, 'boardLayouts', 'royal_crown', day5);
+    assert.equal(buyRoyal.unlocked, true);
+    assert.equal(buyRoyal.cost, 350);
+    assert.equal(buyRoyal.nextState.dailyStreak.streakCurrency, 50);
+
+    // 5. In-Match Lucky Wish 20-Gem actions (skip cooldown, roll wish, reject when < 20 Gems)
+    const wishProg: typeof richState = {
+      ...createInitialProgression(getDefaultPreferences(), day5),
+      dailyStreak: { count: 1, lastCompletedDateKey: todayKey, streakCurrency: 45 },
+    };
+    useGameStore.setState({
+      isOnline: false,
+      gameStarted: true,
+      matchOver: false,
+      currentPlayer: 0,
+      hasRolled: false,
+      isRolling: false,
+      turnAutoPlay: false,
+      players: cloneDefaultPlayers(),
+      wishSetThisMatch: [true, false, false, false, false],
+      wishRollsRemaining: [3, 0, 0, 0, 0],
+      wishUsedThisMatch: [false, false, false, false, false],
+      progression: wishProg,
+    });
+
+    const skipOk = useGameStore.getState().useGemsForWishAction('skip_cooldown', 0);
+    assert.equal(skipOk, true);
+    assert.equal(useGameStore.getState().wishRollsRemaining[0], 0);
+    assert.equal(useGameStore.getState().progression.dailyStreak.streakCurrency, 45 - WISH_GEM_COST);
+
+    const rollOk = useGameStore.getState().useGemsForWishAction('roll', 0);
+    assert.equal(rollOk, true);
+    assert.equal(useGameStore.getState().wishUsedThisMatch[0], true);
+    assert.equal(useGameStore.getState().progression.dailyStreak.streakCurrency, 5);
+
+    // Only 5 Gems left -> insufficient for another 20-Gem Wish action
+    useGameStore.setState({
+      wishUsedThisMatch: [false, false, false, false, false],
+      wishSetThisMatch: [false, false, false, false, false],
+    });
+    const lowGemsFail = useGameStore.getState().useGemsForWishAction('set', 0);
+    assert.equal(lowGemsFail, false);
+    assert.equal(useGameStore.getState().progression.dailyStreak.streakCurrency, 5);
+
+    useGameStore.getState().exitMatchToMenu();
+  } finally {
+    if (prevStorage === undefined) {
+      delete (globalThis as { localStorage?: Storage }).localStorage;
+    } else {
+      (globalThis as { localStorage?: Storage }).localStorage = prevStorage;
+    }
+  }
+});
+
+test('Final outside runner with [6, 4] cannot win via single die when others sit in coloured path (64..68)', () => {
+  // 1) 3 pawns already inside coloured home path / finished (66, 67, 68), 4th pawn at pos 60 (4 away from 64, 9 from 69)
+  const pawnsBlocked = createInitialPawns();
+  pawnsBlocked[0][0] = { status: 'on-path', pos: 66 };
+  pawnsBlocked[0][1] = { status: 'on-path', pos: 67 };
+  pawnsBlocked[0][2] = { status: 'on-path', pos: 68 };
+  pawnsBlocked[0][3] = { status: 'on-path', pos: 60 };
+  assert.equal(getFinalOutsideRunnerIdx(pawnsBlocked, 0), 3);
+
+  // Rolling [6, 4] (total 10): 60+4=64 and 60+6=66 must BOTH be blocked (would leave a die unspent), 60+10=70 overshoots 69
+  assert.equal(canMovePawn(pawnsBlocked, 0, 3, 4, [6, 4], [6, 4]), false);
+  assert.equal(canMovePawn(pawnsBlocked, 0, 3, 6, [6, 4], [6, 4]), false);
+  assert.equal(canMovePawn(pawnsBlocked, 0, 3, 10, [6, 4], [6, 4]), false);
+  assert.equal(canAnyPawnMove(pawnsBlocked, 0, [6, 4], [6, 4]), false);
+  assert.equal(getLegalMoves(pawnsBlocked, 0, [6, 4], [6, 4]).length, 0);
+
+  // Same at pos 63 (6 away from Gul 69): single 6 with 4 unspent cannot win!
+  pawnsBlocked[0][3] = { status: 'on-path', pos: 63 };
+  assert.equal(canMovePawn(pawnsBlocked, 0, 3, 6, [6, 4], [6, 4]), false);
+  assert.equal(canAnyPawnMove(pawnsBlocked, 0, [6, 4], [6, 4]), false);
+
+  // 2) At pos 58 with [6, 4] (total 10): single 6 (58->64) is blocked, while combined 10 (58->68) wins cleanly!
+  const pawnsTotal10Inside = createInitialPawns();
+  pawnsTotal10Inside[0][0] = { status: 'on-path', pos: 66 };
+  pawnsTotal10Inside[0][1] = { status: 'on-path', pos: 67 };
+  pawnsTotal10Inside[0][2] = { status: 'finished', pos: CENTER_HOME_POS };
+  pawnsTotal10Inside[0][3] = { status: 'on-path', pos: 58 };
+  assert.equal(canMovePawn(pawnsTotal10Inside, 0, 3, 6, [6, 4], [6, 4]), false);
+  assert.equal(canMovePawn(pawnsTotal10Inside, 0, 3, 10, [6, 4], [6, 4]), true);
+  assert.deepEqual(resolvePawnTapMove(pawnsTotal10Inside, 0, 3, [6, 4], [6, 4], 0, false), {
+    dieIdx: 'combined',
+    steps: 10,
+  });
+  const aiPick58 = pickBestAIMove(pawnsTotal10Inside, 0, [6, 4], [6, 4], { personality: 'Strategist' });
+  assert.ok(aiPick58.move);
+  assert.equal(aiPick58.move.dieIdx, 'combined');
+  assert.equal(aiPick58.move.steps, 10);
+
+  // 3) At pos 59 with [6, 4] (total 10): combined 10 reaches Centre Home (Gul 69) cleanly
+  pawnsTotal10Inside[0][3] = { status: 'on-path', pos: 59 };
+  assert.equal(canMovePawn(pawnsTotal10Inside, 0, 3, 6, [6, 4], [6, 4]), false);
+  assert.equal(canMovePawn(pawnsTotal10Inside, 0, 3, 10, [6, 4], [6, 4]), true);
+  assert.deepEqual(resolvePawnTapMove(pawnsTotal10Inside, 0, 3, [6, 4], [6, 4], 0, false), {
+    dieIdx: 'combined',
+    steps: 10,
+  });
+
+  // 4) If an inner coloured-path token CAN legally spend the other die first (65 + 4 = 69 Gul),
+  //    then the outside token MUST NOT jump in first with 4; once 4 is spent on 65->69, remaining 6 enters 60->66!
+  const pawnsSplitValid = createInitialPawns();
+  const stats = createInitialPlayerStats();
+  pawnsSplitValid[0][0] = { status: 'on-path', pos: 65 };
+  pawnsSplitValid[0][1] = { status: 'on-path', pos: 67 };
+  pawnsSplitValid[0][2] = { status: 'finished', pos: CENTER_HOME_POS };
+  pawnsSplitValid[0][3] = { status: 'on-path', pos: 60 };
+  assert.equal(canMovePawn(pawnsSplitValid, 0, 3, 4, [6, 4], [6, 4]), false);
+  assert.equal(canMovePawn(pawnsSplitValid, 0, 3, 6, [6, 4], [6, 4]), false);
+  assert.equal(canMovePawn(pawnsSplitValid, 0, 0, 4, [6, 4], [6, 4]), true);
+  const outGul = executePawnMove(pawnsSplitValid, stats, 0, 0, 4, [6, 4], [6, 4]);
+  assert.equal(outGul.moved, true);
+  assert.equal(outGul.wonMatch, false);
+  const outWin = executePawnMove(pawnsSplitValid, stats, 0, 3, 6, [6, 4], [6]);
+  assert.equal(outWin.moved, true);
+  assert.equal(outWin.wonMatch, true);
+
+  // 5) [6, 2] (total 8):
+  //    a) Final runner at 61 + [6, 2] -> total 8 enters Gul (69) and wins cleanly
+  const pawns62 = createInitialPawns();
+  pawns62[0][0] = { status: 'finished', pos: CENTER_HOME_POS };
+  pawns62[0][1] = { status: 'finished', pos: CENTER_HOME_POS };
+  pawns62[0][2] = { status: 'finished', pos: CENTER_HOME_POS };
+  pawns62[0][3] = { status: 'on-path', pos: 61 };
+  assert.equal(canMovePawn(pawns62, 0, 3, 8, [6, 2], [6, 2]), true);
+  assert.equal(canMovePawn(pawns62, 0, 3, 6, [6, 2], [6, 2]), false);
+
+  //    b) Final runner at 62 with others at [68, 69, 69] + [6, 2]: 62+8=70 overshoots and inner 68 cannot take 2 -> blocked!
+  pawns62[0][0] = { status: 'on-path', pos: 68 };
+  pawns62[0][3] = { status: 'on-path', pos: 62 };
+  assert.equal(canAnyPawnMove(pawns62, 0, [6, 2], [6, 2]), false);
+
+  //    c) Inner token at 67 (takes 2 -> 69 Gul) + final runner at 63 (takes 6 -> 69 Gul): both dice spent -> valid!
+  pawns62[0][0] = { status: 'on-path', pos: 67 };
+  pawns62[0][3] = { status: 'on-path', pos: 63 };
+  assert.equal(canMovePawn(pawns62, 0, 3, 6, [6, 2], [6, 2]), false); // cannot skip 2
+  assert.equal(canMovePawn(pawns62, 0, 0, 2, [6, 2], [6, 2]), true);  // spend 2 inside first
+});
+
+
 
 
 

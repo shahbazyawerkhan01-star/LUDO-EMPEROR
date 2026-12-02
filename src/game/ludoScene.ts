@@ -127,6 +127,7 @@ interface AnimPawn {
   revTargetPos: number;
   smokeTimer: number;
   turboSkidActive: boolean;
+  wasMovingForward: boolean;
   container: Container;
   shadow: Graphics;
   ring: Graphics;
@@ -163,6 +164,7 @@ interface PixiFireworkSpark {
   drag: number;
   twinkle: boolean;
   confetti: boolean;
+  shard?: boolean;
   rot: number;
   spin: number;
 }
@@ -186,6 +188,7 @@ interface PendingFireworkBurst {
   ringRadius: number;
   scale: number;
   playSound?: boolean;
+  heroShards?: boolean;
 }
 
 interface Dice3DAnim {
@@ -486,6 +489,22 @@ function drawBoardDie3D(
       const w1 = bilerpQuad(f.pts, 0.18, 0.36);
       const w2 = bilerpQuad(f.pts, 0.82, 0.42);
       g.moveTo(w1.x, w1.y).lineTo(w2.x, w2.y).stroke({ width: 1.0, color: 0x3e2723, alpha: 0.35 * alpha });
+    } else if (styleId === 'crown_royal') {
+      const e1 = bilerpQuad(f.pts, 0.14, 0.14);
+      const e2 = bilerpQuad(f.pts, 0.86, 0.14);
+      const e3 = bilerpQuad(f.pts, 0.86, 0.86);
+      const e4 = bilerpQuad(f.pts, 0.14, 0.86);
+      g.poly([e1.x, e1.y, e2.x, e2.y, e3.x, e3.y, e4.x, e4.y])
+        .stroke({ width: 1.4, color: 0xfde047, alpha: 0.65 * alpha });
+      [
+        [0.2, 0.2],
+        [0.8, 0.2],
+        [0.8, 0.8],
+        [0.2, 0.8],
+      ].forEach(([su, sv]) => {
+        const sp = bilerpQuad(f.pts, su, sv);
+        g.circle(sp.x, sp.y, 1.15 * f.avgPersp).fill({ color: 0xfef08a, alpha: 0.78 * alpha });
+      });
     }
 
     // Perspective-mapped opposite-face-sum-7 circular pips aligned directly to each 3D face's plane
@@ -958,6 +977,7 @@ export class LudoScene {
           revTargetPos: -1,
           smokeTimer: 0,
           turboSkidActive: false,
+          wasMovingForward: false,
           container,
           shadow,
           ring,
@@ -1045,7 +1065,7 @@ export class LudoScene {
         next.players[inferredWinner]?.gender,
       );
       if (!this.paused) {
-        sfx.playVictoryCelebration();
+        sfx.playVictoryCelebration(winnerCharId);
         if (winnerCharId) {
           sfx.playCharacterAction(winnerCharId, winnerGender, 'center_home');
         }
@@ -1075,6 +1095,7 @@ export class LudoScene {
         for (const row of this.animPawns) {
           for (const ap of row) {
             ap.turboSkidActive = false;
+            ap.wasMovingForward = false;
             ap.revUntil = 0;
           }
         }
@@ -2333,14 +2354,22 @@ export class LudoScene {
         const isRevving = revRemaining > 0 && diff > 0.01;
         const revProgress = isRevving && ap.revDuration > 0 ? 1 - revRemaining / ap.revDuration : 0;
 
+        const isArcLocomotion =
+          locomotion === 'fly' || locomotion === 'swing' || locomotion === 'leap';
         if (Math.abs(diff) > 0.01) {
+          if (diff > 0.01) {
+            ap.wasMovingForward = true;
+          }
           if (isRevving) {
             // Hold position with subtle forward tire-creep vibration while revving up
             ap.displayPos = ap.revFromPos + 0.08 * (revProgress * revProgress);
-          } else if (locomotion === 'fly' && diff > 0.01) {
+          } else if (isArcLocomotion && diff > 0.01) {
             const flightSpan = Math.max(1, pawn.pos - ap.flightFromPos);
-            const flySpeed = Math.max(0.115, flightSpan * 0.022) * delta;
-            ap.displayPos += Math.min(diff, flySpeed);
+            const arcSpeed =
+              locomotion === 'leap'
+                ? Math.max(0.125, flightSpan * 0.025) * delta
+                : Math.max(0.115, flightSpan * 0.022) * delta;
+            ap.displayPos += Math.min(diff, arcSpeed);
           } else if (isSkid && ap.turboSkidActive && diff > 0.01) {
             const launchSpeed = Math.max(0.22, Math.min(0.42, 0.23 + diff * 0.018)) * delta;
             ap.displayPos += Math.min(diff, launchSpeed);
@@ -2352,6 +2381,37 @@ export class LudoScene {
         } else {
           ap.displayPos = pawn.pos;
           ap.flightFromPos = pawn.pos;
+          if (ap.wasMovingForward) {
+            ap.wasMovingForward = false;
+            if (locomotion === 'leap') {
+              const impactProj = this.projectLocal(ap.renderX, ap.renderY, 0);
+              const impactScale = impactProj.persp * 0.84;
+              this.fireworkRings.push({
+                x: impactProj.x,
+                y: impactProj.y,
+                radius: 6 * impactScale,
+                maxRadius: 46 * impactScale,
+                color: 0x22c55e,
+                age: 0,
+                maxAge: 22,
+              });
+              for (let c = 0; c < 8; c++) {
+                const ang = (c / 8) * Math.PI * 2 + Math.random() * 0.4;
+                const dustColor = c % 2 === 0 ? 0x4ade80 : 0x94a3b8;
+                this.spawnSmokeParticle(
+                  impactProj.x + Math.cos(ang) * 7 * impactScale,
+                  impactProj.y + Math.sin(ang) * 3.5 * impactScale,
+                  Math.cos(ang) * (1.2 + Math.random() * 0.7) * impactScale,
+                  Math.sin(ang) * (0.65 + Math.random() * 0.35) * impactScale - 0.35 * impactScale,
+                  4.8 * impactScale,
+                  0.28 * impactScale,
+                  20 + Math.random() * 8,
+                  0.58,
+                  dustColor,
+                );
+              }
+            }
+          }
           if (ap.turboSkidActive) {
             ap.turboSkidActive = false;
             ap.revUntil = 0;
@@ -2375,13 +2435,19 @@ export class LudoScene {
           }
         }
 
-        // Fire per-tile crisp character step cues (Eagle emits soar cue on takeoff / long span rather than ground tile clicks)
+        // Fire per-tile / per-arc character cues cleanly without double-triggering on swings/leaps
         const currentTile = Math.floor(ap.displayPos + 0.001);
         if (charId && diff > 0.02) {
           if (locomotion === 'fly') {
             if (ap.stepCounter === 0 || currentTile - ap.lastSteppedTile >= 4) {
               ap.lastSteppedTile = currentTile;
               sfx.playCharacterMoveStep(charId, charGender, ap.stepCounter, fastCadence);
+              ap.stepCounter += 1;
+            }
+          } else if (locomotion === 'swing' || locomotion === 'leap') {
+            if (ap.stepCounter === 0) {
+              ap.lastSteppedTile = currentTile;
+              sfx.playCharacterMoveStep(charId, charGender, 0, fastCadence);
               ap.stepCounter += 1;
             }
           } else if (currentTile > ap.lastSteppedTile) {
@@ -2410,13 +2476,20 @@ export class LudoScene {
           }
         }
 
-        const isEagleFlight = locomotion === 'fly' && diff > 0.02;
+        const isBallisticArc = isArcLocomotion && diff > 0.02;
         let flightLift = 0;
+        let moveProgress = 0;
         let target: { x: number; y: number };
-        if (isEagleFlight) {
+        if (isBallisticArc) {
           const flightSpan = Math.max(0.5, pawn.pos - ap.flightFromPos);
-          const flightT = Math.max(0, Math.min(1, (ap.displayPos - ap.flightFromPos) / flightSpan));
-          const smoothT = flightT * flightT * (3 - 2 * flightT);
+          const arcT = Math.max(0, Math.min(1, (ap.displayPos - ap.flightFromPos) / flightSpan));
+          moveProgress = arcT;
+          const smoothT =
+            locomotion === 'swing'
+              ? 0.5 - 0.5 * Math.cos(arcT * Math.PI)
+              : locomotion === 'leap'
+                ? arcT
+                : arcT * arcT * (3 - 2 * arcT);
           const destBase =
             pawn.pos < 0
               ? this.getBasePawnPos(pIdx, iIdx)
@@ -2425,7 +2498,13 @@ export class LudoScene {
             x: ap.flightFromX + (destBase.x + stackX - ap.flightFromX) * smoothT - stackX,
             y: ap.flightFromY + (destBase.y + stackY - ap.flightFromY) * smoothT - stackY,
           };
-          flightLift = Math.sin(flightT * Math.PI) * (24 + Math.min(20, flightSpan * 2.5)) + 10;
+          if (locomotion === 'fly') {
+            flightLift = Math.sin(arcT * Math.PI) * (20 + Math.min(16, flightSpan * 2.0)) + 10;
+          } else if (locomotion === 'swing') {
+            flightLift = Math.sin(arcT * Math.PI) * (26 + Math.min(20, flightSpan * 2.6));
+          } else {
+            flightLift = Math.sin(arcT * Math.PI) * (28 + Math.min(22, flightSpan * 2.8));
+          }
         } else if (ap.displayPos < 0) {
           const base = this.getBasePawnPos(pIdx, iIdx);
           const firstSq = this.getSpaceCoords(path[0].arm, path[0].c, path[0].r);
@@ -2478,7 +2557,7 @@ export class LudoScene {
             ap.flightFromX = fx;
             ap.flightFromY = fy;
           }
-          const lerpAmt = isEagleFlight
+          const lerpAmt = isBallisticArc
             ? Math.min(1, 0.55 * delta)
             : isSkid
               ? Math.min(1, (ap.turboSkidActive ? 0.5 : 0.3) * delta)
@@ -2516,14 +2595,15 @@ export class LudoScene {
                 this.snapshot.movesAvailable,
               )));
 
+        const isMarvelHeroPawn = isMarvelHeroCharacter(charId);
         const isJumper = locomotion === 'jump';
-        const bounce = isMovable && isJumper ? Math.abs(Math.sin(nowMs / 150)) * 22 : 0;
+        const bounce = !isMarvelHeroPawn && isMovable && isJumper ? Math.abs(Math.sin(nowMs / 150)) * 22 : 0;
         const stepFraction = ((ap.displayPos % 1) + 1) % 1;
         const moveJumpLift =
-          isJumper && isMovingNow && diff > 0.02
+          !isMarvelHeroPawn && isJumper && isMovingNow && diff > 0.02
             ? Math.sin(stepFraction * Math.PI) * 15
             : 0;
-        const activeAirLift = isEagleFlight ? flightLift : bounce + moveJumpLift;
+        const activeAirLift = isBallisticArc ? flightLift : bounce + moveJumpLift;
 
         const proj = this.projectLocal(ap.renderX, ap.renderY, 0);
 
@@ -2537,7 +2617,7 @@ export class LudoScene {
           const isReturning = diff < -0.04;
           let dirFrom = { x: ap.renderX, y: ap.renderY };
           let dirTo: { x: number; y: number };
-          if (isEagleFlight) {
+          if (isBallisticArc) {
             dirFrom = { x: ap.flightFromX, y: ap.flightFromY };
             const destBase =
               pawn.pos < 0
@@ -2736,6 +2816,7 @@ export class LudoScene {
             travelPhase: ap.travelPhase,
             bounce: bounce * 0.65,
             flightLift,
+            moveProgress,
             celebrateProgress,
             celebrateKind: ap.celebrateKind,
           });
@@ -2999,7 +3080,7 @@ export class LudoScene {
 
     for (const pt of salvoPoints) {
       if (pt.delay === 0) {
-        this.spawnFireworkBurst(pt.x, pt.y, pt.color, pt.count, 88 * pt.scale, pt.scale, false);
+        this.spawnFireworkBurst(pt.x, pt.y, pt.color, pt.count, 88 * pt.scale, pt.scale, false, !!heroMeta);
       } else {
         this.pendingFireworkBursts.push({
           triggerAtMs: now + pt.delay,
@@ -3010,6 +3091,7 @@ export class LudoScene {
           ringRadius: 84 * pt.scale,
           scale: pt.scale,
           playSound: true,
+          heroShards: !!heroMeta,
         });
       }
     }
@@ -3023,6 +3105,7 @@ export class LudoScene {
     ringRadius = 64,
     scale = 1,
     playSound = false,
+    heroShards = false,
   ): void {
     if (playSound && !this.paused && !this.destroyed) {
       sfx.playFireworkBurst(scale);
@@ -3042,9 +3125,10 @@ export class LudoScene {
       if (this.fireworkSparks.length >= 420) {
         this.fireworkSparks.shift();
       }
-      const isConfetti = i % 4 === 0;
+      const isShard = heroShards && i % 3 === 0;
+      const isConfetti = !heroShards && i % 4 === 0;
       const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.28;
-      const speed = (isConfetti ? 1.8 + Math.random() * 4.2 : 2.6 + Math.random() * 5.6) * scale;
+      const speed = (isConfetti ? 1.8 + Math.random() * 4.2 : isShard ? 3.2 + Math.random() * 6.4 : 2.6 + Math.random() * 5.6) * scale;
       const color = i % 3 === 0 ? primaryColor : accentColors[i % accentColors.length];
       this.fireworkSparks.push({
         x,
@@ -3054,13 +3138,14 @@ export class LudoScene {
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed - (isConfetti ? 1.1 : 0.6),
         color,
-        size: isConfetti ? 3.2 + Math.random() * 2.2 : 1.7 + Math.random() * 1.8,
+        size: isShard ? 3.8 + Math.random() * 2.6 : isConfetti ? 3.2 + Math.random() * 2.2 : 1.7 + Math.random() * 1.8,
         age: 0,
         maxAge: isConfetti ? 48 + Math.random() * 26 : 30 + Math.random() * 22,
         gravity: isConfetti ? 0.085 : 0.125,
         drag: isConfetti ? 0.945 : 0.955,
         twinkle: Math.random() < 0.5,
         confetti: isConfetti,
+        shard: isShard,
         rot: Math.random() * Math.PI * 2,
         spin: (Math.random() - 0.5) * 0.28,
       });
@@ -3081,6 +3166,7 @@ export class LudoScene {
           pending.ringRadius,
           pending.scale,
           !!pending.playSound,
+          !!pending.heroShards,
         );
       }
     }
@@ -3123,7 +3209,24 @@ export class LudoScene {
       const alpha = Math.max(0, (1 - life * life) * twinkleMul);
       if (alpha <= 0.02) continue;
 
-      if (sp.confetti) {
+      if (sp.shard) {
+        // 3D-depth angular energy/impact shard (zero rectangular confetti)
+        const c = Math.cos(sp.rot);
+        const s = Math.sin(sp.rot);
+        const len = sp.size * 1.45;
+        const wid = sp.size * 0.48;
+        const pts = [
+          sp.x + len * c,
+          sp.y + len * s,
+          sp.x - wid * s,
+          sp.y + wid * c,
+          sp.x - len * 0.7 * c,
+          sp.y - len * 0.7 * s,
+          sp.x + wid * s,
+          sp.y - wid * c,
+        ];
+        this.fireworkGfx.poly(pts).fill({ color: sp.color, alpha });
+      } else if (sp.confetti) {
         const w = sp.size * (0.45 + 0.55 * Math.abs(Math.cos(sp.rot)));
         const h = sp.size * 0.65;
         const c = Math.cos(sp.rot);

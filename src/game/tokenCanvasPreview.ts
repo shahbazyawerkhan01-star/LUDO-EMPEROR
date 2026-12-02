@@ -7,7 +7,7 @@ import {
   type CharacterCelebrationKind,
   type CharacterGender,
 } from './characterTokens';
-import { MARVEL_HERO_TOKENS } from './marvelTokens';
+import { drawMarvelHeroPortrait } from './marvelPortraits';
 
 type FillArg = number | { color?: number; alpha?: number };
 type StrokeArg = { width?: number; color?: number; alpha?: number; cap?: CanvasLineCap; join?: CanvasLineJoin };
@@ -179,6 +179,7 @@ export interface FullScreenCelebrationRenderOpts {
   nowMs: number;
   celebrateKind?: CharacterCelebrationKind;
   intensity?: number; // 0..1 fade envelope
+  reducedMotion?: boolean;
 }
 
 export function drawFullScreenTokenCelebration(
@@ -187,13 +188,31 @@ export function drawFullScreenTokenCelebration(
   height: number,
   opts: FullScreenCelebrationRenderOpts,
 ): void {
-  const { charId, gender, colorHex, nowMs, celebrateKind = 'center_home', intensity = 1 } = opts;
+  const {
+    charId,
+    gender,
+    colorHex,
+    nowMs,
+    celebrateKind = 'center_home',
+    intensity = 1,
+    reducedMotion = false,
+  } = opts;
+
+  if (charId && isMarvelHeroCharacter(charId)) {
+    drawMarvelHeroPortrait(ctx, width, height, {
+      charId,
+      colorHex,
+      nowMs,
+      celebrateKind,
+      intensity,
+      reducedMotion,
+    });
+    return;
+  }
+
   ctx.clearRect(0, 0, width, height);
 
-  const heroMeta = charId && isMarvelHeroCharacter(charId)
-    ? MARVEL_HERO_TOKENS.find((m) => m.id === charId)
-    : null;
-  const accentHex = heroMeta?.accentHex ?? colorHex;
+  const accentHex = colorHex;
 
   const cx = width * 0.5;
   const cy = height * 0.56;
@@ -202,7 +221,7 @@ export function drawFullScreenTokenCelebration(
   ctx.save();
   ctx.globalAlpha = Math.max(0, Math.min(1, intensity));
 
-  // 1. Dramatic radial hero spotlight behind token
+  // 1. Dramatic radial spotlight behind token
   const rad = ctx.createRadialGradient(cx, cy - baseScale * 14, baseScale * 4, cx, cy - baseScale * 14, baseScale * 54);
   rad.addColorStop(0, hexToRgba(accentHex, 0.42));
   rad.addColorStop(0.45, hexToRgba(colorHex, 0.24));
@@ -210,11 +229,11 @@ export function drawFullScreenTokenCelebration(
   ctx.fillStyle = rad;
   ctx.fillRect(0, 0, width, height);
 
-  // 2. Signature Hero / Token Full-Screen Backdrop FX
+  // 2. Signature Token Full-Screen Backdrop FX
   const spin = nowMs * 0.0022;
   const ringPulse = 1 + Math.sin(nowMs * 0.007) * 0.06;
 
-  // Rotating sun-ray beams in seat + hero accent color
+  // Rotating sun-ray beams in seat + accent color
   ctx.save();
   ctx.translate(cx, cy - baseScale * 15);
   ctx.rotate(spin * 0.5);
@@ -229,77 +248,6 @@ export function drawFullScreenTokenCelebration(
     ctx.fill();
   }
   ctx.restore();
-
-  // Hero-specific full-stage VFX
-  if (charId === 'hero_thor') {
-    // Crackling lightning bolts striking toward Mjolnir
-    for (let b = 0; b < 3; b++) {
-      const phase = ((nowMs * 0.004 + b * 0.37) % 1);
-      if (phase < 0.55) {
-        const bx = cx + (b - 1) * baseScale * 24;
-        ctx.beginPath();
-        ctx.moveTo(bx - 12, 0);
-        ctx.lineTo(bx + 14, cy * 0.35);
-        ctx.lineTo(bx - 10, cy * 0.55);
-        ctx.lineTo(cx + (b - 1) * 14, cy - baseScale * 22);
-        ctx.strokeStyle = 'rgba(103, 232, 249, 0.85)';
-        ctx.lineWidth = 3.2;
-        ctx.stroke();
-      }
-    }
-  } else if (charId === 'hero_strange' || charId === 'hero_scarlet') {
-    // Rotating mystic Eldritch / Chaos runes ring
-    ctx.save();
-    ctx.translate(cx, cy - baseScale * 15);
-    ctx.rotate(-spin * 1.4);
-    const runeR = baseScale * 28 * ringPulse;
-    ctx.strokeStyle = hexToRgba(accentHex, 0.72);
-    ctx.lineWidth = 2.6;
-    ctx.beginPath();
-    ctx.arc(0, 0, runeR, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.beginPath();
-    for (let k = 0; k < 4; k++) {
-      const a = (k * Math.PI) / 2;
-      ctx.rect(
-        Math.cos(a) * runeR * 0.72 - runeR * 0.14,
-        Math.sin(a) * runeR * 0.72 - runeR * 0.14,
-        runeR * 0.28,
-        runeR * 0.28,
-      );
-    }
-    ctx.stroke();
-    ctx.restore();
-  } else if (charId === 'hero_hulk') {
-    // Expanding emerald smash shockwave rings on ground
-    const smashT = (nowMs * 0.0014) % 1;
-    ctx.beginPath();
-    ctx.ellipse(cx, cy, baseScale * (16 + smashT * 34), baseScale * (6 + smashT * 12), 0, 0, Math.PI * 2);
-    ctx.strokeStyle = hexToRgba(0x4ade80, (1 - smashT) * 0.8);
-    ctx.lineWidth = 3.5;
-    ctx.stroke();
-  } else if (charId === 'hero_spidey') {
-    // Diagonal silk web anchor strands
-    ctx.strokeStyle = 'rgba(248, 250, 252, 0.45)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(0, height * 0.12);
-    ctx.lineTo(cx - baseScale * 6, cy - baseScale * 26);
-    ctx.moveTo(width, height * 0.12);
-    ctx.lineTo(cx + baseScale * 6, cy - baseScale * 26);
-    ctx.stroke();
-  } else if (charId === 'hero_wolverine' || charId === 'hero_panther') {
-    // Triple diagonal slash ribbons
-    const slashCol = charId === 'hero_panther' ? 0xc084fc : 0xfef08a;
-    ctx.strokeStyle = hexToRgba(slashCol, 0.58);
-    ctx.lineWidth = 3;
-    for (let s = -1; s <= 1; s++) {
-      ctx.beginPath();
-      ctx.moveTo(cx - baseScale * 26, cy - baseScale * (18 + s * 6));
-      ctx.lineTo(cx + baseScale * 26, cy - baseScale * (28 + s * 6));
-      ctx.stroke();
-    }
-  }
 
   // Ground energy platform ring under celebrating token
   ctx.beginPath();

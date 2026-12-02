@@ -76,14 +76,14 @@ export const TutorialModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
       className="royal-modal-card flex max-h-[90vh] w-full max-w-[460px] flex-col space-y-3 sm:max-w-[640px]"
     >
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
+      <div className="flex items-center justify-between border-b border-[#0297DE]/25 pb-2.5">
         <h2 className="royal-modal-title text-lg sm:text-xl">
           📖 {translate(language, 'guide_title')}
         </h2>
         <button
           type="button"
           onClick={onClose}
-          className="cursor-pointer rounded-full border border-white/25 bg-white/10 px-3 py-1 font-display text-xs font-bold tracking-wider text-white/90 uppercase transition hover:bg-white/20"
+          className="cursor-pointer rounded-full border border-[#0297DE]/45 bg-[#05121d] px-3 py-1 font-display text-xs font-bold tracking-wider text-[#f8fafc] uppercase transition hover:border-[#38bdf8] hover:bg-[#081f30]"
         >
           {translate(language, 'skip')}
         </button>
@@ -96,12 +96,12 @@ export const TutorialModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
           onClick={() => setCardIdx(0)}
           className="cursor-pointer rounded-xl px-3 py-2 font-display text-xs font-bold transition sm:text-sm"
           style={{
-            background: card.section === 'walkthrough' ? '#f1c40f' : 'rgba(255,255,255,0.07)',
-            color: card.section === 'walkthrough' ? '#000' : 'rgba(255,255,255,0.8)',
+            background: card.section === 'walkthrough' ? '#0297DE' : 'rgba(5, 18, 29, 0.72)',
+            color: card.section === 'walkthrough' ? '#ffffff' : '#94a3b8',
             border:
               card.section === 'walkthrough'
-                ? '1px solid #ffe57f'
-                : '1px solid rgba(255,255,255,0.16)',
+                ? '1px solid #38bdf8'
+                : '1px solid rgba(2, 151, 222, 0.28)',
           }}
         >
           {translate(language, 'tab_walkthrough')}
@@ -111,12 +111,12 @@ export const TutorialModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
           onClick={() => setCardIdx(firstRulesIdx)}
           className="cursor-pointer rounded-xl px-3 py-2 font-display text-xs font-bold transition sm:text-sm"
           style={{
-            background: card.section === 'rules' ? '#f1c40f' : 'rgba(255,255,255,0.07)',
-            color: card.section === 'rules' ? '#000' : 'rgba(255,255,255,0.8)',
+            background: card.section === 'rules' ? '#0297DE' : 'rgba(5, 18, 29, 0.72)',
+            color: card.section === 'rules' ? '#ffffff' : '#94a3b8',
             border:
               card.section === 'rules'
-                ? '1px solid #ffe57f'
-                : '1px solid rgba(255,255,255,0.16)',
+                ? '1px solid #38bdf8'
+                : '1px solid rgba(2, 151, 222, 0.28)',
           }}
         >
           {translate(language, 'tab_rules')}
@@ -126,18 +126,18 @@ export const TutorialModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
       {/* Scrollable Card Body */}
       <div
         ref={bodyRef}
-        className="modal-scroll flex-1 overflow-y-auto rounded-2xl border bg-white/5 p-4 text-center sm:p-5"
+        className="modal-scroll frost-box flex-1 overflow-y-auto rounded-2xl p-4 text-center sm:p-5"
         style={{
-          borderColor: `${card.accent}55`,
-          boxShadow: `inset 0 0 28px ${card.accent}12`,
+          borderColor: `${card.accent}88`,
+          boxShadow: `inset 0 0 28px ${card.accent}1a, 0 0 20px ${card.accent}18`,
         }}
       >
         <span
           className="inline-block rounded-full border px-3 py-1 font-display text-[11px] font-bold tracking-wider uppercase"
           style={{
             color: card.accent,
-            borderColor: `${card.accent}66`,
-            backgroundColor: `${card.accent}1a`,
+            borderColor: `${card.accent}77`,
+            backgroundColor: `${card.accent}1f`,
           }}
         >
           {card.badge}
@@ -149,16 +149,16 @@ export const TutorialModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
           className="font-display text-lg font-bold sm:text-xl"
           style={{
             color: card.accent,
-            textShadow: `0 0 14px ${card.accent}44`,
+            textShadow: `0 0 14px ${card.accent}55`,
           }}
         >
           {titleText}
         </h3>
 
-        <p className="mt-2 text-sm leading-relaxed text-white/85">{descText}</p>
+        <p className="mt-2 text-sm leading-relaxed text-[#f8fafc]/90">{descText}</p>
 
         {card.bullets && card.bullets.length > 0 && (
-          <ul className="mt-3 space-y-1.5 rounded-xl border border-white/12 bg-black/35 p-3 text-left text-xs leading-relaxed text-white/85 sm:text-[13px]">
+          <ul className="mt-3 space-y-1.5 rounded-xl border border-[#0297DE]/28 bg-[#02070A]/75 p-3 text-left text-xs leading-relaxed text-[#f8fafc]/90 sm:text-[13px]">
             {card.bullets.map((line, idx) => (
               <li key={idx} className="flex items-start gap-2">
                 <span className="mt-0.5 shrink-0 font-bold" style={{ color: card.accent }}>
@@ -177,7 +177,7 @@ export const TutorialModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
           type="button"
           disabled={isFirst}
           onClick={() => setCardIdx((prev) => Math.max(0, prev - 1))}
-          className="rounded-xl border border-white/25 bg-white/10 px-3 py-1.5 font-display text-xs font-bold text-white transition disabled:cursor-not-allowed disabled:opacity-35 enabled:cursor-pointer enabled:hover:bg-white/20"
+          className="rounded-xl border border-[#0297DE]/45 bg-[#05121d] px-3 py-1.5 font-display text-xs font-bold text-[#f8fafc] transition disabled:cursor-not-allowed disabled:opacity-35 enabled:cursor-pointer enabled:hover:border-[#38bdf8] enabled:hover:bg-[#081f30]"
         >
           ← {translate(language, 'prev_btn')}
         </button>
@@ -195,7 +195,7 @@ export const TutorialModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
                 className="h-2 cursor-pointer rounded-full transition-all"
                 style={{
                   width: active ? '18px' : '7px',
-                  backgroundColor: active ? card.accent : 'rgba(255,255,255,0.28)',
+                  backgroundColor: active ? card.accent : 'rgba(148, 163, 184, 0.35)',
                 }}
               />
             );
@@ -206,7 +206,7 @@ export const TutorialModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
           type="button"
           disabled={isLast}
           onClick={() => setCardIdx((prev) => Math.min(totalCards - 1, prev + 1))}
-          className="rounded-xl border border-white/25 bg-white/10 px-3 py-1.5 font-display text-xs font-bold text-white transition disabled:cursor-not-allowed disabled:opacity-35 enabled:cursor-pointer enabled:hover:bg-white/20"
+          className="rounded-xl border border-[#0297DE]/45 bg-[#05121d] px-3 py-1.5 font-display text-xs font-bold text-[#f8fafc] transition disabled:cursor-not-allowed disabled:opacity-35 enabled:cursor-pointer enabled:hover:border-[#38bdf8] enabled:hover:bg-[#081f30]"
         >
           {translate(language, 'next_btn')} →
         </button>
@@ -222,12 +222,12 @@ export const TutorialModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
             setCardIdx((prev) => Math.min(totalCards - 1, prev + 1));
           }
         }}
-        className="w-full cursor-pointer rounded-xl py-2.5 font-display text-sm font-bold tracking-wide text-black shadow-lg transition hover:brightness-110 sm:text-base"
+        className="w-full cursor-pointer rounded-xl py-2.5 font-display text-sm font-bold tracking-wide text-white shadow-lg transition hover:brightness-110 sm:text-base"
         style={{
           background: isLast
-            ? 'linear-gradient(135deg, #2ecc71, #27ae60)'
-            : 'linear-gradient(135deg, #f1c40f, #f39c12)',
-          color: isLast ? '#ffffff' : '#000000',
+            ? 'linear-gradient(135deg, #FC734D, #ff8866)'
+            : 'linear-gradient(135deg, #0297DE, #38bdf8)',
+          color: '#ffffff',
         }}
       >
         {isLast

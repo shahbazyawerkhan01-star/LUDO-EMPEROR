@@ -34,6 +34,10 @@ export const TokenSpotlightOverlay: React.FC = () => {
     };
     resize();
 
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
     const tick = () => {
       const now = Date.now();
       const elapsed = now - startedAt;
@@ -52,6 +56,7 @@ export const TokenSpotlightOverlay: React.FC = () => {
         nowMs: now,
         celebrateKind: tokenCelebration.kind,
         intensity,
+        reducedMotion,
       });
 
       if (progress < 1) {
@@ -77,21 +82,16 @@ export const TokenSpotlightOverlay: React.FC = () => {
         className="pointer-events-none absolute inset-0 h-full w-full"
       />
       <div
-        className="relative z-10 flex items-center gap-2.5 rounded-2xl border-2 px-4 py-2 shadow-2xl backdrop-blur-md"
-        style={{
-          borderColor: '#f1c40f',
-          background: 'rgba(8, 12, 24, 0.82)',
-          boxShadow: '0 8px 32px rgba(0, 0, 0, 0.65)',
-        }}
+        className="frost-box relative z-10 flex items-center gap-2.5 rounded-2xl border-2 border-[#0297DE] px-4 py-2"
       >
         <span className="text-2xl leading-none" aria-hidden="true">
           {tokenCelebration.tokenEmoji}
         </span>
         <div>
-          <div className="font-display text-xs font-extrabold tracking-wider text-[#f1c40f] uppercase">
+          <div className="font-display text-xs font-extrabold tracking-wider text-[#FC734D] uppercase">
             {tokenCelebration.tokenTitle} • HOME!
           </div>
-          <div className="text-[11px] font-semibold text-white/90">
+          <div className="text-[11px] font-semibold text-[#f8fafc]">
             {tokenCelebration.playerName} reached Centre Home!
           </div>
         </div>

@@ -77,20 +77,20 @@ export const ChatDrawerModal: React.FC = () => {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        background: 'rgba(0, 0, 0, 0.45)',
+        background: 'rgba(2, 7, 10, 0.56)',
         backdropFilter: 'blur(4px)',
         padding: '16px',
       }}
     >
       <div className="mirror-message-card modal-scroll flex max-h-[88vh] w-full max-w-[440px] flex-col gap-3 overflow-y-auto">
         {/* Header with Whisper Button */}
-        <div className="flex items-center justify-between gap-2 border-b border-white/25 pb-2.5">
+        <div className="flex items-center justify-between gap-2 border-b border-[#0297DE]/30 pb-2.5">
           <div>
-            <h2 className="font-display text-lg font-bold text-[#f1c40f]">
-              💬 {isOnline ? 'ROOM CHAT & SOCIAL' : 'QUICK CHAT & EMOTES'}
+            <h2 className="font-display text-lg font-bold text-[#f8fafc]">
+              💬 <span className="text-[#38bdf8]">{isOnline ? 'ROOM CHAT & SOCIAL' : 'QUICK CHAT & EMOTES'}</span>
             </h2>
             {isOnline && (
-              <div className="text-[11px] font-semibold text-white/75">
+              <div className="text-[11px] font-semibold text-[#94a3b8]">
                 {secretWhispers
                   ? '🕶️ Whispers: Hidden Mode'
                   : '👁️ Whispers: Transparent Mode'}
@@ -102,7 +102,7 @@ export const ChatDrawerModal: React.FC = () => {
               <button
                 type="button"
                 onClick={() => openWhisperModal()}
-                className="cursor-pointer rounded-xl border border-[#e9d5ff]/80 bg-[#7e22ce]/85 px-3 py-1.5 font-display text-xs font-bold text-white shadow hover:bg-[#9333ea]"
+                className="cursor-pointer rounded-xl border border-[#c026ff]/70 bg-[#c026ff]/25 px-3 py-1.5 font-display text-xs font-bold text-white shadow hover:bg-[#c026ff]/45"
               >
                 🤫 Whisper
               </button>
@@ -120,7 +120,7 @@ export const ChatDrawerModal: React.FC = () => {
 
         {/* Scrollable Chat / Whisper / Voice Log */}
         {isOnline && (
-          <div className="modal-scroll max-h-44 space-y-1.5 overflow-y-auto rounded-2xl border border-white/20 bg-black/35 p-3 text-xs">
+          <div className="modal-scroll max-h-44 space-y-1.5 overflow-y-auto rounded-2xl border border-[#0297DE]/35 bg-[#02070A]/75 p-3 text-xs">
             {chatMessages.length === 0 ? (
               <div className="text-white/60">No messages yet. Say hello or send a whisper!</div>
             ) : (
@@ -221,7 +221,7 @@ export const ChatDrawerModal: React.FC = () => {
                   close();
                 }
               }}
-              className="mirror-glass-btn cursor-pointer truncate rounded-lg px-2 py-2 text-xs font-bold text-white hover:border-[#f1c40f]"
+              className="mirror-glass-btn cursor-pointer truncate rounded-lg px-2 py-2 text-xs font-bold text-[#f8fafc] hover:border-[#38bdf8]"
             >
               {preset}
             </button>
@@ -237,8 +237,8 @@ export const ChatDrawerModal: React.FC = () => {
               className="mirror-glass-btn w-full cursor-pointer rounded-xl py-2 font-display text-xs font-bold text-white"
               style={{
                 background: recordingVoice
-                  ? 'rgba(231, 76, 60, 0.78)'
-                  : 'rgba(20, 83, 45, 0.45)',
+                  ? 'rgba(252, 115, 77, 0.85)'
+                  : 'rgba(2, 151, 222, 0.28)',
               }}
             >
               {recordingVoice ? '⏹️ STOP & SEND VOICE NOTE (ROOM)' : '🎤 VOICE NOTE (ALL)'}
@@ -256,7 +256,7 @@ export const ChatDrawerModal: React.FC = () => {
             />
             <button
               type="submit"
-              className="cursor-pointer rounded-xl border border-white/70 bg-[#f1c40f]/90 px-4 font-display text-sm font-bold text-black shadow-md hover:bg-[#f1c40f]"
+              className="cursor-pointer rounded-xl bg-gradient-to-r from-[#FC734D] to-[#ff8866] px-4 font-display text-sm font-bold text-white shadow-md hover:brightness-110"
               style={{ textShadow: 'none' }}
             >
               SEND

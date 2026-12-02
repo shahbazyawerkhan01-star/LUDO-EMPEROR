@@ -21,6 +21,7 @@ const VALID_THEMES = new Set<string>([
   'city',
   'volcano',
   'arctic',
+  'royal_crown',
 ]);
 
 export function resolveBoardThemeId(themeId: string): BoardThemeId {
@@ -49,6 +50,8 @@ export function getThemeSafeStarStyle(themeId: BoardThemeId): { fill: string; st
       return { fill: '#facc15', stroke: '#0f172a' };
     case 'cliff':
       return { fill: '#f8fafc', stroke: '#1e293b' };
+    case 'royal_crown':
+      return { fill: '#fde047', stroke: '#4c1d95' };
     default:
       return { fill: '#000000', stroke: '#ffffff' };
   }
@@ -301,6 +304,31 @@ export function drawThemedTrackTile(
           .circle(0, 0, Math.min(hx, hy) * 0.76)
           .fill({ color: 0xffffff, alpha: 0.65 })
           .stroke({ width: 2.2, color: 0x0284c7, alpha: 0.85 });
+      }
+      break;
+    }
+
+    case 'royal_crown': {
+      // Imperial purple-obsidian slate with inlaid 24k gold filigree border and jewel pins
+      tile
+        .rect(-hx + 3, -hy + 3, sw - 6, sh - 6)
+        .stroke({ width: 1.8, color: isColored ? 0xfef08a : 0xf1c40f, alpha: 0.78 });
+      const pinD = hx - 6.5;
+      const pinE = hy - 6.5;
+      tile
+        .circle(-pinD, -pinE, 1.5)
+        .fill(0xfde047)
+        .circle(pinD, -pinE, 1.5)
+        .fill(0xfde047)
+        .circle(-pinD, pinE, 1.5)
+        .fill(0xfde047)
+        .circle(pinD, pinE, 1.5)
+        .fill(0xfde047);
+      if (isSafe) {
+        tile
+          .circle(0, 0, Math.min(hx, hy) * 0.78)
+          .fill({ color: 0x581c87, alpha: 0.65 })
+          .stroke({ width: 2.6, color: 0xfacc15, alpha: 0.95 });
       }
       break;
     }
@@ -673,6 +701,40 @@ export function drawThemedYardBase(
       });
       break;
     }
+
+    case 'royal_crown': {
+      // Regal imperial purple velvet yard with ornate 24k gold inner crown crest & jeweled pawn plinths
+      innerTri.poly(triPoly).fill(0x24103a);
+      innerTri
+        .poly([tipX * 0.76, 0, baseX + 11, -halfY * 0.74, baseX + 11, halfY * 0.74])
+        .fill(0x4c1d95)
+        .stroke({ width: 2.4, color: 0xf1c40f, alpha: 0.92 });
+      // Crown silhouette inlaid near apex of yard
+      const crX = tipX * 0.36;
+      innerTri
+        .poly([
+          crX - 10, -8,
+          crX + 6, -12,
+          crX + 1, -3,
+          crX + 10, 0,
+          crX + 1, 3,
+          crX + 6, 12,
+          crX - 10, 8,
+        ])
+        .fill(0xfacc15)
+        .stroke({ width: 1.4, color: 0x451a03 });
+      // Gold & royal gem pedestals under pawns
+      pawnSpots.forEach(([px, py]) => {
+        innerTri
+          .circle(px, py, 16.5)
+          .fill(0x1e0b36)
+          .stroke({ width: 3.0, color: 0xfacc15 });
+        innerTri
+          .circle(px, py, 11.2)
+          .stroke({ width: 1.4, color: playerColorHex, alpha: 0.85 });
+      });
+      break;
+    }
   }
 
   // Crisp inner triangle frame on top
@@ -748,6 +810,13 @@ export function drawThemedCenterHubOverlay(
         .circle(0, 0, r)
         .fill({ color: 0x0c4a6e, alpha: 0.65 })
         .stroke({ width: 3, color: 0xffffff, alpha: 0.95 });
+      break;
+    case 'royal_crown':
+      hubGfx
+        .circle(0, 0, r)
+        .fill({ color: 0x2e1065, alpha: 0.82 })
+        .stroke({ width: 3.8, color: 0xfacc15, alpha: 0.98 });
+      hubGfx.circle(0, 0, r * 0.72).stroke({ width: 1.8, color: 0xfef08a, alpha: 0.85 });
       break;
   }
 }
@@ -933,6 +1002,21 @@ export function drawBoardLiveSurfaceEffects(
           }
         }
       });
+      break;
+    }
+
+    case 'royal_crown': {
+      // Imperial gold crown shimmer inside yards + orbiting crown jewels around center HOME
+      yards.forEach((yard, idx) => {
+        const pulse = 0.3 + 0.55 * Math.abs(Math.sin(t * 2.2 + idx * 1.1));
+        const pt = yardToProj(yard, 12, 0, 1);
+        gfx.ellipse(pt.x, pt.y, 14 * pt.persp, 8 * pt.persp).fill({ color: 0xfacc15, alpha: pulse * 0.35 });
+      });
+      for (let k = 0; k < 5; k++) {
+        const ang = t * 0.95 + (k * Math.PI * 2) / 5;
+        const pt = projWorld(Math.cos(ang) * 34, Math.sin(ang) * 34, 2);
+        gfx.circle(pt.x, pt.y, 2.5 * pt.persp).fill({ color: k % 2 === 0 ? 0xfacc15 : 0xfef08a, alpha: 0.9 });
+      }
       break;
     }
   }

@@ -1,5 +1,6 @@
 import {
   isAnimalCharacter,
+  isMarvelHeroCharacter,
   type AnimalArchetypeId,
   type CharacterArchetypeId,
   type CharacterCelebrationKind,
@@ -23,6 +24,7 @@ export const STATIC_AUDIO_FILES: Record<string, string> = {
 
 export const MUSIC_TRACKS: MusicTrackOption[] = [
   { id: 'none', label: 'None (Off)' },
+  { id: 'heroic-cinema', label: '🦸 Superhero Orchestra' },
   { id: 'bgm_classic_ludo', label: 'Classic Ludo', url: '/audio/bgm-classic-ludo.mp3' },
   { id: 'bgm_royal_ambience', label: 'Royal Ambience', url: '/audio/bgm-royal-ambience.mp3' },
   { id: 'bgm_modern_beats', label: 'Modern Chill', url: '/audio/bgm-modern-beats.mp3' },
@@ -1136,48 +1138,56 @@ class SfxManager {
         break;
       }
       case 'hero_iron': {
+        this.playHeroOrchestralStinger(ctx, vol * 0.68, 'action', 293.66);
         // Charging whine into twin plasma repulsor blast
         this.playToneEnv(ctx, 'sine', now, 0.14, 420, 1680, vol * 0.82);
         this.playNoiseEnv(ctx, now + 0.1, 0.16, 'bandpass', 1400, 3400, 1.8, vol * 0.92);
         break;
       }
       case 'hero_cap': {
+        this.playHeroOrchestralStinger(ctx, vol * 0.72, 'action', 261.63);
         // Resonant vibranium shield ricochet ring
         this.playToneEnv(ctx, 'triangle', now, 0.22, 1240, 1180, vol * 0.85);
         this.playToneEnv(ctx, 'sine', now + 0.04, 0.18, 620, 590, vol * 0.62);
         break;
       }
       case 'hero_thor': {
+        this.playHeroOrchestralStinger(ctx, vol * 0.78, 'action', 220.0);
         // Mjolnir thunder strike
         this.playNoiseEnv(ctx, now, 0.2, 'bandpass', 1800, 420, 1.4, vol * 0.95);
         this.playToneEnv(ctx, 'sawtooth', now, 0.24, 180, 48, vol * 0.85);
         break;
       }
       case 'hero_hulk': {
+        this.playHeroOrchestralStinger(ctx, vol * 0.76, 'action', 196.0);
         // Colossal Hulk Smash impact
         this.playToneEnv(ctx, 'sine', now, 0.28, 145, 36, vol * 1.0);
         this.playNoiseEnv(ctx, now, 0.18, 'lowpass', 720, 150, 1.0, vol * 0.92);
         break;
       }
       case 'hero_spidey': {
+        this.playHeroOrchestralStinger(ctx, vol * 0.62, 'action', 329.63);
         // Twin web-shooter thwip + zip
         this.playNoiseEnv(ctx, now, 0.07, 'bandpass', 2600, 5200, 2.8, vol * 0.95);
         this.playToneEnv(ctx, 'triangle', now + 0.05, 0.12, 760, 1180, vol * 0.68);
         break;
       }
       case 'hero_panther': {
+        this.playHeroOrchestralStinger(ctx, vol * 0.7, 'action', 246.94);
         // Kinetic vibranium pulse boom
         this.playToneEnv(ctx, 'sine', now, 0.2, 320, 95, vol * 0.88);
         this.playNoiseEnv(ctx, now + 0.03, 0.11, 'bandpass', 2200, 4400, 2.4, vol * 0.82);
         break;
       }
       case 'hero_widow': {
+        this.playHeroOrchestralStinger(ctx, vol * 0.64, 'action', 349.23);
         // Widow's Bite electric snap
         this.playToneEnv(ctx, 'sawtooth', now, 0.14, 1560, 740, vol * 0.72);
         this.playNoiseEnv(ctx, now, 0.1, 'highpass', 2800, 5200, 2.6, vol * 0.84);
         break;
       }
       case 'hero_strange': {
+        this.playHeroOrchestralStinger(ctx, vol * 0.66, 'action', 293.66);
         // Mystical Eldritch mandala chord
         [783.99, 987.77, 1318.51].forEach((f, i) => {
           this.playToneEnv(ctx, 'sine', now + i * 0.045, 0.22, f, f * 1.02, vol * 0.65);
@@ -1185,6 +1195,7 @@ class SfxManager {
         break;
       }
       case 'hero_scarlet': {
+        this.playHeroOrchestralStinger(ctx, vol * 0.68, 'action', 261.63);
         // Chaos Magic resonance swell
         [523.25, 659.25, 830.61].forEach((f, i) => {
           this.playToneEnv(ctx, 'triangle', now + i * 0.04, 0.22, f * 0.96, f * 1.05, vol * 0.62);
@@ -1192,6 +1203,7 @@ class SfxManager {
         break;
       }
       case 'hero_wolverine': {
+        this.playHeroOrchestralStinger(ctx, vol * 0.7, 'action', 220.0);
         // Signature metallic SNIKT!
         this.playToneEnv(ctx, 'triangle', now, 0.12, 1850, 2950, vol * 0.86);
         this.playToneEnv(ctx, 'sine', now + 0.03, 0.14, 2400, 3200, vol * 0.65);
@@ -1615,7 +1627,175 @@ class SfxManager {
     this.playNoiseEnv(ctx, t0 + 0.04, 0.26, 'highpass', 3200, 6200, 1.8, vol * 0.42);
   }
 
-  public playVictoryCelebration(): void {
+  private playHeroOrchestralStinger(
+    ctx: AudioContext,
+    vol: number,
+    kind: 'action' | 'victory',
+    rootHz = 293.66,
+  ): void {
+    const t0 = ctx.currentTime;
+    // Deep orchestral timpani hit
+    this.playToneEnv(ctx, 'sine', t0, kind === 'victory' ? 0.42 : 0.22, 112, 44, vol * 0.88);
+    this.playNoiseEnv(ctx, t0, 0.12, 'lowpass', 420, 120, 1.0, vol * 0.55);
+
+    // Rich brass chord (sawtooth fifth + triangle octave)
+    const freqs =
+      kind === 'victory'
+        ? [rootHz * 0.5, rootHz, rootHz * 1.5, rootHz * 2.0]
+        : [rootHz, rootHz * 1.5];
+    freqs.forEach((hz, i) => {
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      const dur = kind === 'victory' ? 0.65 : 0.24;
+      osc.type = i % 2 === 0 ? 'sawtooth' : 'triangle';
+      osc.frequency.setValueAtTime(hz, t0);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(kind === 'victory' ? 2100 : 1650, t0);
+      filter.frequency.exponentialRampToValueAtTime(750, t0 + dur);
+      const peak = vol * (kind === 'victory' ? 0.34 : 0.26);
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.linearRampToValueAtTime(peak, t0 + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + dur + 0.02);
+    });
+  }
+
+  private getOrCreateHeroicCinemaBuffer(ctx: AudioContext): AudioBuffer {
+    const cached = this.buffers.get('music_heroic-cinema');
+    if (cached) return cached;
+
+    const sampleRate = ctx.sampleRate || 44100;
+    const bpm = 112;
+    const beatSec = 60 / bpm;
+    const totalBeats = 16; // 4 cinematic 4/4 bars seamlessly looped
+    const durationSec = totalBeats * beatSec;
+    const len = Math.max(1, Math.floor(sampleRate * durationSec));
+    const buf = ctx.createBuffer(2, len, sampleRate);
+    const left = buf.getChannelData(0);
+    const right = buf.getChannelData(1);
+
+    // D minor heroic chord progression: Dm -> Bb -> C -> A7/Dm
+    const chordRoots = [73.42, 58.27, 65.41, 55.0];
+    const chordPadFreqs: Array<[number, number, number]> = [
+      [146.83, 220.0, 293.66], // Dm (D3-A3-D4)
+      [116.54, 174.61, 233.08], // Bb (Bb2-F3-Bb3)
+      [130.81, 196.0, 261.63], // C (C3-G3-C4)
+      [110.0, 164.81, 220.0], // A5 (A2-E3-A3)
+    ];
+
+    // Heroic brass fanfare motif (beat offset, durBeats, hz)
+    const brassMelody: Array<[number, number, number]> = [
+      [0.0, 1.4, 293.66], // D4
+      [1.5, 0.9, 440.0], // A4
+      [2.5, 0.7, 392.0], // G4
+      [3.25, 0.75, 349.23], // F4
+      [4.0, 1.4, 466.16], // Bb4
+      [5.5, 0.9, 440.0], // A4
+      [6.5, 1.4, 349.23], // F4
+      [8.0, 1.4, 392.0], // G4
+      [9.5, 0.9, 523.25], // C5
+      [10.5, 0.7, 466.16], // Bb4
+      [11.25, 0.75, 440.0], // A4
+      [12.0, 1.4, 587.33], // D5
+      [13.5, 0.9, 523.25], // C5
+      [14.5, 1.4, 440.0], // A4
+    ];
+
+    let rng = 0x13579bdf;
+    const nextNoise = () => {
+      rng = (rng * 1664525 + 1013904223) >>> 0;
+      return (rng / 0xffffffff) * 2 - 1;
+    };
+
+    const fadeSamples = Math.min(256, Math.floor(len * 0.02));
+
+    for (let i = 0; i < len; i++) {
+      const t = i / sampleRate;
+      const beat = t / beatSec;
+      const barIdx = Math.min(3, Math.floor(beat / 4));
+      const beatInBar = beat % 4;
+      const eighthFrac = (beat * 2) % 1;
+      const sixteenthFrac = (beat * 4) % 1;
+
+      // 1. Sub-bass 8th-note heroic pulse
+      const root = chordRoots[barIdx];
+      const bassEnv = Math.exp(-eighthFrac * 3.4);
+      const subBass =
+        (Math.sin(2 * Math.PI * root * t) * 0.72 + Math.sin(2 * Math.PI * root * 2 * t) * 0.22) *
+        bassEnv *
+        0.26;
+
+      // 2. Warm orchestral string pads (soft multi-harmonic choir)
+      const [p1, p2, p3] = chordPadFreqs[barIdx];
+      const padSwell = 0.65 + 0.35 * Math.sin((beatInBar / 4) * Math.PI);
+      const padL =
+        (Math.sin(2 * Math.PI * p1 * t) +
+          Math.sin(2 * Math.PI * (p2 * 1.002) * t) * 0.8 +
+          Math.sin(2 * Math.PI * (p3 * 0.998) * t) * 0.65) *
+        0.095 *
+        padSwell;
+      const padR =
+        (Math.sin(2 * Math.PI * (p1 * 0.998) * t) +
+          Math.sin(2 * Math.PI * p2 * t) * 0.8 +
+          Math.sin(2 * Math.PI * (p3 * 1.002) * t) * 0.65) *
+        0.095 *
+        padSwell;
+
+      // 3. Heroic brass horn fanfare melody (additive filtered brass harmonics)
+      let brass = 0;
+      for (let m = 0; m < brassMelody.length; m++) {
+        const [mStart, mDur, mHz] = brassMelody[m];
+        if (beat >= mStart && beat < mStart + mDur) {
+          const local = (beat - mStart) / mDur;
+          const env = Math.min(1, local * 8) * Math.pow(Math.max(0, 1 - local), 0.75);
+          const f1 = Math.sin(2 * Math.PI * mHz * t);
+          const f2 = Math.sin(2 * Math.PI * mHz * 2 * t) * 0.55;
+          const f3 = Math.sin(2 * Math.PI * mHz * 3 * t) * 0.28;
+          const f4 = Math.sin(2 * Math.PI * mHz * 4 * t) * 0.14;
+          brass += (f1 + f2 + f3 + f4) * env * 0.16;
+          break;
+        }
+      }
+
+      // 4. Driving timpani on beat 0 & 2.5 + crisp orchestral snare ostinato
+      let perc = 0;
+      if (beatInBar < 0.45) {
+        const pt = beatInBar * beatSec;
+        const timpHz = 96 - 42 * Math.min(1, pt * 8);
+        perc += Math.sin(2 * Math.PI * timpHz * pt) * Math.exp(-pt * 9) * 0.34;
+      }
+      if (beatInBar >= 2.5 && beatInBar < 2.9) {
+        const pt = (beatInBar - 2.5) * beatSec;
+        const timpHz = 88 - 36 * Math.min(1, pt * 9);
+        perc += Math.sin(2 * Math.PI * timpHz * pt) * Math.exp(-pt * 10) * 0.28;
+      }
+      const n = nextNoise();
+      const snareHit =
+        (Math.abs(beatInBar - 1) < 0.12 || Math.abs(beatInBar - 3) < 0.12 ? 0.16 : 0.055) *
+        Math.exp(-sixteenthFrac * 7.5);
+      perc += n * snareHit;
+
+      const edgeFade =
+        i < fadeSamples
+          ? i / fadeSamples
+          : i >= len - fadeSamples
+            ? (len - 1 - i) / fadeSamples
+            : 1;
+
+      left[i] = Math.max(-0.92, Math.min(0.92, (subBass + padL + brass * 0.92 + perc) * edgeFade));
+      right[i] = Math.max(-0.92, Math.min(0.92, (subBass + padR + brass * 1.02 + perc) * edgeFade));
+    }
+
+    this.buffers.set('music_heroic-cinema', buf);
+    return buf;
+  }
+
+  public playVictoryCelebration(charId?: CharacterArchetypeId | null): void {
     if (this.sfxVolume <= 0.001) return;
     const nowMs = Date.now();
     const prev = this.lastPlayed.get('victory_celebration') || 0;
@@ -1630,6 +1810,26 @@ class SfxManager {
 
     this.stopSfxId('heartbeat');
     const t0 = ctx.currentTime;
+
+    if (charId && isMarvelHeroCharacter(charId)) {
+      // Grand Superhero Orchestra Victory Brass + Timpani Fanfare + Hero Signature Stinger
+      this.playHeroOrchestralStinger(ctx, baseVol * 1.15, 'victory', 293.66);
+      const heroBrass: Array<{ f: number; delay: number; dur: number; gain: number }> = [
+        { f: 293.66, delay: 0.0, dur: 0.24, gain: baseVol * 0.65 }, // D4
+        { f: 440.0, delay: 0.12, dur: 0.24, gain: baseVol * 0.72 }, // A4
+        { f: 587.33, delay: 0.24, dur: 0.28, gain: baseVol * 0.8 }, // D5
+        { f: 698.46, delay: 0.38, dur: 0.3, gain: baseVol * 0.84 }, // F5
+        { f: 880.0, delay: 0.54, dur: 0.9, gain: baseVol * 0.94 }, // A5
+      ];
+      for (const n of heroBrass) {
+        this.playToneEnv(ctx, 'sawtooth', t0 + n.delay, n.dur, n.f, n.f * 1.004, n.gain * 0.55);
+        this.playToneEnv(ctx, 'triangle', t0 + n.delay, n.dur, n.f, n.f * 1.002, n.gain * 0.75);
+      }
+      // Second heavy timpani punctuation on summit chord
+      this.playToneEnv(ctx, 'sine', t0 + 0.54, 0.36, 118, 42, baseVol * 0.95);
+      this.playCharacterAction(charId, 'boy', 'center_home');
+      return;
+    }
 
     // 1. Confetti cannon pop at t=0 synced with the initial PixiJS confetti & firework burst
     this.playToneEnv(ctx, 'sine', t0, 0.16, 175, 48, baseVol * 0.9);
@@ -1719,6 +1919,8 @@ class SfxManager {
     let buf: AudioBuffer | null = null;
     if (trackId === 'custom') {
       buf = this.buffers.get('custom') || null;
+    } else if (trackId === 'heroic-cinema') {
+      buf = this.getOrCreateHeroicCinemaBuffer(ctx);
     } else {
       const track = MUSIC_TRACKS.find((t) => t.id === trackId);
       if (!track?.url) return;

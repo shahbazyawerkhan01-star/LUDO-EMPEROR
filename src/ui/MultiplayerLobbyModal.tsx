@@ -158,42 +158,42 @@ export const MultiplayerLobbyModal: React.FC = () => {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        background: gameStarted ? 'transparent' : 'rgba(0, 0, 0, 0.8)',
+        background: gameStarted ? 'transparent' : 'rgba(2, 7, 10, 0.84)',
         backdropFilter: gameStarted ? 'none' : 'blur(8px)',
         padding: '16px',
       }}
     >
       <div
         className={`${gameStarted ? 'mirror-message-card' : 'royal-modal-card'} modal-scroll flex max-h-[92vh] w-full max-w-[500px] flex-col gap-3.5 overflow-y-auto`}
-        style={{ borderColor: roomCode ? (gameStarted ? 'rgba(46, 204, 113, 0.85)' : '#2ecc71') : '#f1c40f' }}
+        style={{ borderColor: roomCode ? '#38bdf8' : '#0297DE' }}
       >
-        <div className={`flex items-center justify-between border-b ${gameStarted ? 'border-white/35' : 'border-white/10'} pb-3`}>
-          <h2 className="royal-modal-title text-xl" style={{ color: roomCode ? '#2ecc71' : '#f1c40f' }}>
+        <div className="flex items-center justify-between border-b border-[#0297DE]/30 pb-3">
+          <h2 className="royal-modal-title text-xl" style={{ color: roomCode ? '#38bdf8' : '#f8fafc' }}>
             {roomCode ? `🌐 ONLINE ROOM: ${roomCode}` : '👥 ONLINE 5-WAY MULTIPLAYER'}
           </h2>
           <button
             type="button"
             onClick={() => setActiveModal(null)}
-            className={`${gameStarted ? 'mirror-glass-btn' : 'border border-white/25 bg-white/10 hover:bg-white/20'} flex h-9 w-9 cursor-pointer items-center justify-center rounded-full font-bold text-white`}
+            className={`${gameStarted ? 'mirror-glass-btn' : 'border border-[#0297DE]/45 bg-[#05121d] hover:border-[#38bdf8] hover:bg-[#081f30]'} flex h-9 w-9 cursor-pointer items-center justify-center rounded-full font-bold text-[#f8fafc]`}
           >
             ✕
           </button>
         </div>
 
         {roomError && (
-          <div className="rounded-xl border border-[#e74c3c]/60 bg-[#e74c3c]/20 px-3 py-2 text-xs font-bold text-[#ffb3ad]">
+          <div className="rounded-xl border border-[#FC734D]/70 bg-[#FC734D]/20 px-3 py-2 text-xs font-bold text-[#ff8866]">
             {roomError}
           </div>
         )}
 
         {/* Two-Box Pre-Match Lucky Wish Selector */}
-        <div className="rounded-2xl border border-[#f1c40f]/45 bg-white/5 p-3">
+        <div className="frost-box rounded-2xl p-3">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <div className="font-display text-xs font-bold text-[#f1c40f] uppercase">
+              <div className="font-display text-xs font-bold text-[#FC734D] uppercase">
                 ✨ LUCKY WISH
               </div>
-              <div className="text-[11px] text-white/65">
+              <div className="text-[11px] text-[#94a3b8]">
                 {gameStarted ? 'Locked for this match' : 'Tap box to set one-time wish (6+6 blocked)'}
               </div>
             </div>
@@ -209,9 +209,9 @@ export const MultiplayerLobbyModal: React.FC = () => {
                     onClick={() => setPickingDie(active ? null : dieNum)}
                     className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border-2 font-display text-lg font-bold tabular-nums"
                     style={{
-                      background: active ? '#f1c40f' : 'rgba(0,0,0,0.8)',
-                      color: active ? '#000' : '#f1c40f',
-                      borderColor: active ? '#fff' : 'rgba(241,196,15,0.65)',
+                      background: active ? '#FC734D' : 'rgba(2, 7, 10, 0.85)',
+                      color: active ? '#ffffff' : '#38bdf8',
+                      borderColor: active ? '#ff8866' : 'rgba(2, 151, 222, 0.65)',
                     }}
                   >
                     {val}
@@ -222,13 +222,13 @@ export const MultiplayerLobbyModal: React.FC = () => {
           </div>
 
           {pickingDie !== null && !gameStarted && (
-            <div className="mt-2.5 flex items-center justify-between gap-1.5 border-t border-white/10 pt-2.5">
+            <div className="mt-2.5 flex items-center justify-between gap-1.5 border-t border-[#0297DE]/25 pt-2.5">
               {[1, 2, 3, 4, 5, 6].map((n) => (
                 <button
                   key={n}
                   type="button"
                   onClick={() => handleSelectWishNum(n)}
-                  className="h-9 flex-1 cursor-pointer rounded-lg border border-[#f1c40f]/50 bg-white/10 font-display text-sm font-bold text-[#f1c40f] hover:bg-[#f1c40f] hover:text-black"
+                  className="h-9 flex-1 cursor-pointer rounded-lg border border-[#0297DE]/55 bg-[#05121d] font-display text-sm font-bold text-[#38bdf8] hover:bg-[#0297DE] hover:text-white"
                 >
                   {n}
                 </button>
@@ -240,13 +240,13 @@ export const MultiplayerLobbyModal: React.FC = () => {
         {!roomCode ? (
           <div className="space-y-3.5">
             {pendingInviteCode && (
-              <div className="rounded-xl border border-[#2ecc71]/60 bg-[#27ae60]/20 px-3 py-2 text-xs font-bold text-[#d4ffe5]">
-                🎟️ Invited to Room <span className="font-mono tracking-wider">{pendingInviteCode}</span> — write your guest name and tap JOIN ROOM!
+              <div className="rounded-xl border border-[#0297DE]/65 bg-[#0297DE]/20 px-3 py-2 text-xs font-bold text-[#38bdf8]">
+                🎟️ Invited to Room <span className="font-mono tracking-wider text-white">{pendingInviteCode}</span> — write your guest name and tap JOIN ROOM!
               </div>
             )}
 
             <div>
-              <label className="mb-1 block font-display text-xs font-bold text-[#f1c40f] uppercase">
+              <label className="mb-1 block font-display text-xs font-bold text-[#38bdf8] uppercase">
                 {pendingInviteCode ? 'YOUR GUEST NAME' : 'YOUR DISPLAY NAME'}
               </label>
               <input
@@ -266,7 +266,7 @@ export const MultiplayerLobbyModal: React.FC = () => {
                 type="button"
                 disabled={busy}
                 onClick={handleHostCreate}
-                className="w-full cursor-pointer rounded-2xl bg-[#f1c40f] py-3 font-display text-lg font-bold text-black shadow-lg hover:brightness-110 disabled:opacity-50"
+                className="w-full cursor-pointer rounded-2xl bg-gradient-to-r from-[#FC734D] to-[#ff8866] py-3 font-display text-lg font-bold text-white shadow-lg hover:brightness-110 disabled:opacity-50"
               >
                 👑 CREATE / HOST ROOM
               </button>
@@ -279,13 +279,13 @@ export const MultiplayerLobbyModal: React.FC = () => {
                 value={joinCode}
                 onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
                 placeholder="CODE"
-                className="w-36 rounded-xl border-2 border-[#2ecc71]/50 bg-black/80 px-3 py-2.5 text-center font-mono text-base font-bold tracking-widest text-[#2ecc71] uppercase outline-none"
+                className="w-36 rounded-xl border-2 border-[#0297DE]/60 bg-[#02070A] px-3 py-2.5 text-center font-mono text-base font-bold tracking-widest text-[#38bdf8] uppercase outline-none focus:border-[#38bdf8]"
               />
               <button
                 type="button"
                 disabled={busy}
                 onClick={handleJoin}
-                className="flex-1 cursor-pointer rounded-xl bg-[#27ae60] py-3 font-display text-base font-bold text-white hover:bg-[#2ecc71] disabled:opacity-50"
+                className="flex-1 cursor-pointer rounded-xl bg-[#0297DE] py-3 font-display text-base font-bold text-white hover:bg-[#0284c7] disabled:opacity-50"
               >
                 JOIN ROOM
               </button>
@@ -293,14 +293,14 @@ export const MultiplayerLobbyModal: React.FC = () => {
           </div>
         ) : (
           <div className="space-y-3">
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-[#2ecc71]/40 bg-white/5 px-3 py-2">
-              <span className="font-mono text-base font-bold tracking-widest text-[#2ecc71]">
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-[#0297DE]/50 bg-[#05121d]/80 px-3 py-2">
+              <span className="font-mono text-base font-bold tracking-widest text-[#38bdf8]">
                 CODE: {roomCode}
               </span>
               <button
                 type="button"
                 onClick={handleCopyInvite}
-                className="cursor-pointer rounded-lg border border-[#2ecc71]/60 bg-[#27ae60]/30 px-3 py-1 font-display text-xs font-bold text-white hover:bg-[#27ae60]/55"
+                className="cursor-pointer rounded-lg border border-[#0297DE]/65 bg-[#0297DE]/25 px-3 py-1 font-display text-xs font-bold text-[#f8fafc] hover:bg-[#0297DE]/45"
               >
                 📋 COPY LINK
               </button>
@@ -309,9 +309,9 @@ export const MultiplayerLobbyModal: React.FC = () => {
             {!gameStarted && (
               <form
                 onSubmit={handleUpdateRoomName}
-                className="flex items-center gap-2 rounded-xl border border-[#f1c40f]/35 bg-white/5 px-3 py-2"
+                className="flex items-center gap-2 rounded-xl border border-[#0297DE]/40 bg-[#05121d]/75 px-3 py-2"
               >
-                <span className="font-display text-[11px] font-bold text-[#f1c40f] uppercase shrink-0">
+                <span className="font-display text-[11px] font-bold text-[#38bdf8] uppercase shrink-0">
                   {amHost ? 'HOST NAME' : 'GUEST NAME'}
                 </span>
                 <input
@@ -320,11 +320,11 @@ export const MultiplayerLobbyModal: React.FC = () => {
                   value={roomEditName}
                   onChange={(e) => setRoomEditName(e.target.value)}
                   placeholder="Enter your name..."
-                  className="min-w-0 flex-1 rounded-lg border border-white/25 bg-black/70 px-2.5 py-1.5 text-xs font-semibold text-white outline-none focus:border-[#f1c40f]"
+                  className="min-w-0 flex-1 rounded-lg border border-[#0297DE]/35 bg-[#02070A] px-2.5 py-1.5 text-xs font-semibold text-[#f8fafc] outline-none focus:border-[#38bdf8]"
                 />
                 <button
                   type="submit"
-                  className="cursor-pointer rounded-lg bg-[#f1c40f] px-3 py-1.5 font-display text-[11px] font-bold text-black hover:brightness-110"
+                  className="cursor-pointer rounded-lg bg-[#FC734D] px-3 py-1.5 font-display text-[11px] font-bold text-white hover:bg-[#ff8866]"
                 >
                   SAVE
                 </button>
@@ -342,7 +342,7 @@ export const MultiplayerLobbyModal: React.FC = () => {
                   <div
                     key={idx}
                     className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs ${
-                      gameStarted ? 'border-white/35 bg-black/22' : 'border-white/15 bg-white/5'
+                      gameStarted ? 'border-[#0297DE]/40 bg-[#02070A]/65' : 'border-[#0297DE]/30 bg-[#05121d]/75'
                     }`}
                   >
                     <div className="flex items-center gap-2">
@@ -352,16 +352,16 @@ export const MultiplayerLobbyModal: React.FC = () => {
                       >
                         {s?.icon || '🤴'}
                       </span>
-                      <span className="font-display text-sm font-bold text-white">
+                      <span className="font-display text-sm font-bold text-[#f8fafc]">
                         {stripSeatTag(s?.name || `Player ${idx + 1}`)}
                       </span>
                       {isHostSeat && (
-                        <span className="rounded bg-[#f1c40f]/25 px-1.5 py-0.5 text-[10px] font-bold text-[#f1c40f]">
+                        <span className="rounded bg-[#FC734D]/25 px-1.5 py-0.5 text-[10px] font-bold text-[#ff8866]">
                           HOST
                         </span>
                       )}
                       {mySeat === idx && (
-                        <span className="rounded bg-[#00d4ff]/25 px-1.5 py-0.5 text-[10px] font-bold text-[#00d4ff]">
+                        <span className="rounded bg-[#0297DE]/30 px-1.5 py-0.5 text-[10px] font-bold text-[#38bdf8]">
                           YOU
                         </span>
                       )}
@@ -372,7 +372,7 @@ export const MultiplayerLobbyModal: React.FC = () => {
                           type="button"
                           onClick={() => toggleSeatMute(idx)}
                           title={isSeatMuted ? 'Unmute this player' : 'Mute this player'}
-                          className="cursor-pointer rounded-lg border border-white/25 bg-black/35 px-2 py-0.5 text-xs text-white hover:bg-white/20"
+                          className="cursor-pointer rounded-lg border border-[#0297DE]/40 bg-[#02070A]/75 px-2 py-0.5 text-xs text-white hover:border-[#38bdf8]"
                           style={{ opacity: isSeatMuted ? 0.6 : 1 }}
                         >
                           {isSeatMuted ? '🔇' : '🔊'}
@@ -382,14 +382,14 @@ export const MultiplayerLobbyModal: React.FC = () => {
                         className="font-display font-bold"
                         style={{
                           color: s?.tempBotTakeover
-                            ? '#f39c12'
+                            ? '#FC734D'
                             : s?.isAI
                               ? '#c084fc'
                               : !s?.connected
-                                ? '#e74c3c'
+                                ? '#ff1e42'
                                 : s?.ready
-                                  ? '#2ecc71'
-                                  : '#f1c40f',
+                                  ? '#00ff66'
+                                  : '#38bdf8',
                         }}
                       >
                         {s?.tempBotTakeover
@@ -410,16 +410,17 @@ export const MultiplayerLobbyModal: React.FC = () => {
 
             {/* Host Controls before start */}
             {!gameStarted && amHost && (
-              <div className="space-y-2.5 rounded-2xl border border-white/15 bg-white/5 p-3">
+              <div className="frost-box space-y-2.5 rounded-2xl p-3">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-display font-bold text-white">🤖 FILL EMPTY SEATS WITH BOTS</span>
+                  <span className="font-display font-bold text-[#f8fafc]">🤖 FILL EMPTY SEATS WITH BOTS</span>
                   <button
                     type="button"
                     onClick={() => multiplayerClient.toggleFillBots(!fillBots)}
                     className="cursor-pointer rounded-lg px-3 py-1 font-display text-xs font-bold"
                     style={{
-                      background: fillBots ? '#2ecc71' : 'rgba(255,255,255,0.12)',
-                      color: fillBots ? '#000' : '#fff',
+                      background: fillBots ? '#0297DE' : 'rgba(2, 7, 10, 0.72)',
+                      color: '#ffffff',
+                      border: fillBots ? '1px solid #38bdf8' : '1px solid rgba(2, 151, 222, 0.35)',
                     }}
                   >
                     {fillBots ? 'ON' : 'OFF'}
@@ -427,14 +428,15 @@ export const MultiplayerLobbyModal: React.FC = () => {
                 </div>
 
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-display font-bold text-white">🤫 WHISPER PRIVACY</span>
+                  <span className="font-display font-bold text-[#f8fafc]">🤫 WHISPER PRIVACY</span>
                   <button
                     type="button"
                     onClick={() => multiplayerClient.toggleSecretWhispers(!secretWhispers)}
                     className="cursor-pointer rounded-lg px-3 py-1 font-display text-xs font-bold"
                     style={{
-                      background: secretWhispers ? '#9333ea' : 'rgba(255,255,255,0.12)',
-                      color: '#fff',
+                      background: secretWhispers ? '#c026ff' : 'rgba(2, 7, 10, 0.72)',
+                      color: '#ffffff',
+                      border: '1px solid rgba(192, 38, 255, 0.45)',
                     }}
                     title="Hidden: Room cannot see whispers. Transparent: Room sees who whispered without audio."
                   >
@@ -443,7 +445,7 @@ export const MultiplayerLobbyModal: React.FC = () => {
                 </div>
 
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-display font-bold text-white">⏱️ TURN TIMER</span>
+                  <span className="font-display font-bold text-[#f8fafc]">⏱️ TURN TIMER</span>
                   <div className="flex gap-1">
                     {([60, 90, 120, 0] as const).map((sec) => {
                       const active =
@@ -456,8 +458,9 @@ export const MultiplayerLobbyModal: React.FC = () => {
                           onClick={() => multiplayerClient.updateTimer(sec)}
                           className="cursor-pointer rounded-lg px-2.5 py-1 font-display text-xs font-bold"
                           style={{
-                            background: active ? '#f1c40f' : 'rgba(255,255,255,0.12)',
-                            color: active ? '#000' : '#fff',
+                            background: active ? '#0297DE' : 'rgba(2, 7, 10, 0.72)',
+                            color: active ? '#ffffff' : '#94a3b8',
+                            border: active ? '1px solid #38bdf8' : '1px solid rgba(2, 151, 222, 0.3)',
                           }}
                         >
                           {sec === 0 ? 'Off' : `${sec}s`}
@@ -470,7 +473,7 @@ export const MultiplayerLobbyModal: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => multiplayerClient.startMatch()}
-                  className="w-full cursor-pointer rounded-xl bg-[#27ae60] py-3 font-display text-base font-bold text-white shadow-lg hover:bg-[#2ecc71]"
+                  className="w-full cursor-pointer rounded-xl bg-gradient-to-r from-[#FC734D] to-[#ff8866] py-3 font-display text-base font-bold text-white shadow-lg hover:brightness-110"
                 >
                   🚀 START MATCH
                 </button>
@@ -484,9 +487,9 @@ export const MultiplayerLobbyModal: React.FC = () => {
                 onClick={() => multiplayerClient.toggleReady()}
                 className="w-full cursor-pointer rounded-xl py-3 font-display text-base font-bold"
                 style={{
-                  background: mySeatObj?.ready ? '#27ae60' : 'rgba(46,204,113,0.18)',
-                  color: mySeatObj?.ready ? '#fff' : '#2ecc71',
-                  border: '2px solid #2ecc71',
+                  background: mySeatObj?.ready ? '#FC734D' : 'rgba(2, 151, 222, 0.2)',
+                  color: mySeatObj?.ready ? '#fff' : '#38bdf8',
+                  border: mySeatObj?.ready ? '2px solid #ff8866' : '2px solid #0297DE',
                 }}
               >
                 {mySeatObj?.ready ? '✓ READY (WAITING FOR HOST)' : 'MARK AS READY'}
@@ -506,9 +509,9 @@ export const MultiplayerLobbyModal: React.FC = () => {
             )}
 
             {/* Live Room Chat */}
-            <div className={`space-y-2 rounded-2xl border p-3 ${gameStarted ? 'border-white/45 bg-black/20' : 'border-white/15 bg-white/5'}`}>
-              <div className="flex items-center justify-between border-b border-white/15 pb-1.5">
-                <span className="font-display text-xs font-bold text-[#f1c40f] uppercase">
+            <div className={`space-y-2 rounded-2xl border p-3 ${gameStarted ? 'border-[#0297DE]/45 bg-[#02070A]/65' : 'border-[#0297DE]/30 bg-[#05121d]/75'}`}>
+              <div className="flex items-center justify-between border-b border-[#0297DE]/25 pb-1.5">
+                <span className="font-display text-xs font-bold text-[#38bdf8] uppercase">
                   💬 Room Chat
                 </span>
                 <button
@@ -521,7 +524,7 @@ export const MultiplayerLobbyModal: React.FC = () => {
               </div>
               <div className="modal-scroll max-h-28 space-y-1 overflow-y-auto text-xs">
                 {chatMessages.length === 0 ? (
-                  <div className={gameStarted ? 'text-white/85' : 'text-white/50'}>No messages yet. Say hello!</div>
+                  <div className="text-[#94a3b8]">No messages yet. Say hello!</div>
                 ) : (
                   chatMessages.map((m) => {
                     const kind = m.kind || (m.audioData ? 'voice' : 'text');
@@ -550,14 +553,14 @@ export const MultiplayerLobbyModal: React.FC = () => {
                     }
                     if (kind === 'whisper_notice') {
                       return (
-                        <div key={m.id} className="text-[11px] italic text-[#fde68a]">
+                        <div key={m.id} className="text-[11px] italic text-[#38bdf8]">
                           {m.sender} {m.text}
                         </div>
                       );
                     }
                     return (
                       <div key={m.id} className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-bold text-[#2ecc71]">{stripSeatTag(m.sender)}: </span>
+                        <span className="font-bold text-[#38bdf8]">{stripSeatTag(m.sender)}: </span>
                         {m.audioData ? (
                           <button
                             type="button"
@@ -566,12 +569,12 @@ export const MultiplayerLobbyModal: React.FC = () => {
                                 useGameStore.getState().playVoiceNote(m.id);
                               }
                             }}
-                            className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#2ecc71]/60 bg-[#27ae60]/30 px-2 py-0.5 text-[11px] font-bold text-white hover:bg-[#27ae60]/55"
+                            className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#0297DE]/60 bg-[#0297DE]/30 px-2 py-0.5 text-[11px] font-bold text-white hover:bg-[#0297DE]/55"
                           >
                             <span>▶ {m.duration || 2}s</span>
                           </button>
                         ) : (
-                          <span className="text-white">{m.text}</span>
+                          <span className="text-[#f8fafc]">{m.text}</span>
                         )}
                       </div>
                     );
@@ -584,8 +587,8 @@ export const MultiplayerLobbyModal: React.FC = () => {
                     key={preset}
                     type="button"
                     onClick={() => multiplayerClient.sendChat(preset)}
-                    className={`cursor-pointer rounded-lg border px-2 py-1 text-[11px] font-bold text-white hover:border-[#f1c40f] ${
-                      gameStarted ? 'mirror-glass-btn' : 'border-white/20 bg-white/10'
+                    className={`cursor-pointer rounded-lg border px-2 py-1 text-[11px] font-bold text-[#f8fafc] hover:border-[#38bdf8] ${
+                      gameStarted ? 'mirror-glass-btn' : 'border-[#0297DE]/35 bg-[#02070A]/75'
                     }`}
                   >
                     {preset}
@@ -599,11 +602,11 @@ export const MultiplayerLobbyModal: React.FC = () => {
                   value={chatText}
                   onChange={(e) => setChatText(e.target.value)}
                   placeholder="Type message..."
-                  className={`${gameStarted ? 'mirror-glass-input' : 'border border-white/20 bg-black/70 text-white'} flex-1 rounded-xl px-3 py-2 text-xs outline-none`}
+                  className={`${gameStarted ? 'mirror-glass-input' : 'border border-[#0297DE]/45 bg-[#02070A] text-[#f8fafc]'} flex-1 rounded-xl px-3 py-2 text-xs outline-none focus:border-[#38bdf8]`}
                 />
                 <button
                   type="submit"
-                  className="cursor-pointer rounded-xl border border-white/55 bg-[#27ae60]/90 px-4 font-display text-xs font-bold text-white hover:bg-[#27ae60]"
+                  className="cursor-pointer rounded-xl bg-[#FC734D] px-4 font-display text-xs font-bold text-white hover:bg-[#ff8866]"
                 >
                   SEND
                 </button>
@@ -613,7 +616,7 @@ export const MultiplayerLobbyModal: React.FC = () => {
             <button
               type="button"
               onClick={() => multiplayerClient.disconnectAndReset()}
-              className="w-full cursor-pointer rounded-xl border border-[#e74c3c]/50 bg-[#e74c3c]/20 py-2.5 font-display text-xs font-bold text-[#ffb3ad]"
+              className="w-full cursor-pointer rounded-xl border border-[#FC734D]/60 bg-[#FC734D]/15 py-2.5 font-display text-xs font-bold text-[#ff8866] hover:bg-[#FC734D]/25"
             >
               LEAVE ROOM
             </button>

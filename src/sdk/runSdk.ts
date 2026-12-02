@@ -27,6 +27,7 @@ export type CaptureWarningMode = 'first3' | 'always' | 'off';
 export type TokenStyleId =
   | 'default'
   | 'hero_mix'
+  | 'hero_mix_4'
   | 'squad_mix'
   | 'animal_mix'
   | 'hero_iron'
@@ -65,6 +66,7 @@ export type TokenGenderMode = 'auto' | 'girl' | 'boy';
 const VALID_TOKEN_STYLES = new Set<string>([
   'default',
   'hero_mix',
+  'hero_mix_4',
   'squad_mix',
   'animal_mix',
   'hero_iron',
@@ -245,7 +247,21 @@ export const runSdk = {
         typeof parsed.backgroundId === 'string' && VALID_ENVIRONMENT_IDS.has(parsed.backgroundId)
           ? parsed.backgroundId
           : def.backgroundId;
-      const validMusicIds = new Set(['none', 'bgm_classic_ludo', 'bgm_royal_ambience', 'bgm_modern_beats', 'custom']);
+      const validMusicIds = new Set([
+        'none',
+        'heroic-cinema',
+        'bgm_classic_ludo',
+        'bgm_royal_ambience',
+        'bgm_modern_beats',
+        'bgm_afro_reggaeton',
+        'bgm_downtempo',
+        'bgm_guitar_v5',
+        'bgm_guitar_v9',
+        'bgm_latin',
+        'bgm_nature',
+        'bgm_rap',
+        'custom',
+      ]);
       const musicId =
         typeof parsed.musicId === 'string' && validMusicIds.has(parsed.musicId) && parsed.musicId !== 'custom'
           ? parsed.musicId

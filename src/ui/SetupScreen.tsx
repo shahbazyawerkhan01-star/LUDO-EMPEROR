@@ -56,7 +56,7 @@ export const SetupScreen: React.FC = () => {
 
             {/* Turn Timer Strip */}
             <div className="setup-timer-strip">
-              <span className="font-display text-sm font-bold text-[#f1c40f] uppercase">
+              <span className="font-display text-sm font-bold text-[#38bdf8] uppercase">
                 Turn Timer
               </span>
               <div className="flex items-center gap-1.5">
@@ -76,8 +76,8 @@ export const SetupScreen: React.FC = () => {
                       }
                       className={`cursor-pointer rounded-full px-3 py-1 font-display text-xs font-bold transition ${
                         active
-                          ? 'bg-[#f1c40f] text-black'
-                          : 'border border-white/20 bg-white/10 text-white hover:bg-white/20'
+                          ? 'border border-[#38bdf8] bg-[#0297DE] text-white'
+                          : 'border border-[#0297DE]/40 bg-[#02070A]/75 text-[#f8fafc] hover:border-[#38bdf8] hover:bg-[#081f30]'
                       }`}
                     >
                       {sec === 0 ? 'Off' : `${sec}s`}
@@ -113,7 +113,7 @@ export const SetupScreen: React.FC = () => {
                         placeholder={`Player ${idx + 1} Name`}
                         className="setup-input"
                       />
-                      <span className="shrink-0 text-xs font-bold text-[#f1c40f] tabular-nums">
+                      <span className="shrink-0 text-xs font-bold text-[#38bdf8] tabular-nums">
                         ${bal} • {wins}W
                       </span>
                     </div>
@@ -139,10 +139,10 @@ export const SetupScreen: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => openWishModal(idx)}
-                        className="flex cursor-pointer items-center gap-1.5 rounded-md border border-[#f1c40f] bg-[#f1c40f]/20 px-2.5 py-1 font-display text-xs font-semibold text-[#f1c40f] hover:bg-[#f1c40f]/30"
+                        className="flex cursor-pointer items-center gap-1.5 rounded-md border border-[#FC734D]/80 bg-[#FC734D]/20 px-2.5 py-1 font-display text-xs font-semibold text-[#ff8866] hover:bg-[#FC734D]/30 hover:text-white"
                       >
                         <span>{translate(lang, 'set_lucky_wish')}</span>
-                        <span className="font-bold tabular-nums">
+                        <span className="font-bold tabular-nums text-[#f8fafc]">
                           ({p.wish ? p.wish.join(', ') : '6, 5'})
                         </span>
                       </button>
@@ -155,10 +155,10 @@ export const SetupScreen: React.FC = () => {
                               personality: e.target.value as typeof p.personality,
                             })
                           }
-                          className="rounded-md border border-white/20 bg-black/60 px-2 py-1 text-xs text-white outline-none focus:border-[#f1c40f]"
+                          className="rounded-md border border-[#0297DE]/45 bg-[#02070A]/85 px-2 py-1 text-xs text-[#f8fafc] outline-none focus:border-[#38bdf8]"
                         >
                           {AI_PERSONALITIES.map((ap) => (
-                            <option key={ap.value} value={ap.value} className="bg-[#111]">
+                            <option key={ap.value} value={ap.value} className="bg-[#05121d]">
                               {ap.value}
                             </option>
                           ))}
@@ -173,7 +173,7 @@ export const SetupScreen: React.FC = () => {
                       type="checkbox"
                       checked={p.isAI}
                       onChange={(e) => updatePlayer(idx, { isAI: e.target.checked })}
-                      className="h-5 w-5 cursor-pointer accent-[#f1c40f]"
+                      className="h-5 w-5 cursor-pointer accent-[#0297DE]"
                     />
                     <span>AI</span>
                   </label>

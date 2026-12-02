@@ -10,10 +10,10 @@ interface ClassicBgPalette {
 
 const CLASSIC_PALETTES: Record<EnvironmentId, ClassicBgPalette> = {
   none: {
-    sky: ['#1f2430', '#11151d', '#06080c'],
-    floor: ['#191e28', '#10141c', '#07090d'],
-    accent: 'rgba(255, 255, 255, 0.08)',
-    subtle: 'rgba(255, 255, 255, 0.04)',
+    sky: ['#081f30', '#05121d', '#02070A'],
+    floor: ['#081f30', '#05121d', '#02070A'],
+    accent: 'rgba(2, 151, 222, 0.14)',
+    subtle: 'rgba(2, 151, 222, 0.06)',
   },
   bg_led_display: {
     sky: ['#152547', '#0a1226', '#04060e'],

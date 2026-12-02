@@ -47,6 +47,7 @@ import {
 } from '../game/banter';
 import {
   getCharacterMeta,
+  isMarvelHeroCharacter,
   pickRandomAiSeatTokenOverrides,
   resolveCharacterGender,
   resolveCharacterId,
@@ -59,15 +60,21 @@ import { preloadInterstitialAd, preloadRewardedAd, showRewardedAd } from '../sdk
 import {
   claimDailyMissionsChest,
   claimDailyReward,
+  isGemsOnlyItem,
   isItemUnlocked,
   loadProgression,
   recordBonusAdProgress,
   recordMatchEndMissions,
   recordMissionProgress,
   refreshDailyMissionsForDate,
+  resetIncompleteMatchScopedMissions,
+  spendGemsForWish,
+  syncMatchScopedMissionProgress,
   unlockItemWithGems,
   unlockSpecificItem,
+  WISH_GEM_COST,
   type DailyMissionKind,
+  type DailyMissionTask,
   type ProgressionState,
   type UnlockCategory,
 } from '../sdk/progression';
@@ -103,7 +110,8 @@ export type ActiveModal =
   | 'victory'
   | 'tournamentRules'
   | 'history'
-  | 'missions';
+  | 'missions'
+  | 'dailyReward';
 
 export type ModalId = ActiveModal;
 
@@ -387,6 +395,10 @@ export interface GameStoreState {
     itemLabel?: string,
     equipOnUnlock?: boolean,
   ) => void;
+  useGemsForWishAction: (
+    mode: 'set' | 'skip_cooldown' | 'roll' | 'change',
+    seatIdx: number,
+  ) => boolean;
 
   // Network Sync Mutations
   setRoomJoined: (payload: {
@@ -959,6 +971,14 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     }
   };
 
+  const notifyCompletedMissions = (tasks: DailyMissionTask[]) => {
+    if (!tasks || tasks.length === 0) return;
+    const summary = tasks
+      .map((t) => `${t.emoji} ${t.title} (+${t.gems || 25} 💎)`)
+      .join(' • ');
+    get().showToast(`✅ Mission Complete! ${summary}`);
+  };
+
   const finishLocalVictory = (winnerIdx: number) => {
     clearLocalTimers();
     const st = get();
@@ -1026,11 +1046,17 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         balances: nextStats.balances,
       });
       if (localMissionSeat >= 0) {
-        nextProgression = recordMatchEndMissions(
-          st.progression,
-          localMatchKey,
-          winnerIdx === localMissionSeat,
-        ).nextState;
+        const myRankEntry = rankings.find((r) => r.seat === localMissionSeat);
+        const matchEndMissionRes = recordMatchEndMissions(st.progression, localMatchKey, {
+          won: winnerIdx === localMissionSeat,
+          is5Way: true,
+          rank: myRankEntry?.rank,
+          matchCaptures: st.playerStats[localMissionSeat]?.captures_made ?? 0,
+        });
+        nextProgression = matchEndMissionRes.nextState;
+        if (matchEndMissionRes.newlyCompleted.length > 0) {
+          notifyCompletedMissions(matchEndMissionRes.newlyCompleted);
+        }
       }
     }
 
@@ -1291,6 +1317,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         if (res.nextState !== get().progression) {
           set({ progression: res.nextState });
         }
+        if (res.newlyCompleted.length > 0) {
+          notifyCompletedMissions(res.newlyCompleted);
+        }
       }
     } else if (startPos >= 0 && startPos < COLORED_PATH_START_POS && nextPawns[pIdx][pawnIdx].pos >= COLORED_PATH_START_POS) {
       if (charId && outcome.capturedVictims.length === 0) {
@@ -1315,8 +1344,17 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           'capture',
           outcome.capturedVictims.length,
         );
-        if (res.nextState !== get().progression) {
-          set({ progression: res.nextState });
+        const cap5Res = syncMatchScopedMissionProgress(
+          res.nextState,
+          'capture3_5way',
+          nextStats[pIdx]?.captures_made ?? 0,
+        );
+        if (cap5Res.nextState !== get().progression) {
+          set({ progression: cap5Res.nextState });
+        }
+        const doneTasks = [...res.newlyCompleted, ...cap5Res.newlyCompleted];
+        if (doneTasks.length > 0) {
+          notifyCompletedMissions(doneTasks);
         }
       }
 
@@ -1709,9 +1747,20 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       }
 
       const next = { ...st.prefs, ...filteredPatch };
+      if (
+        filteredPatch.tokenStyle !== undefined &&
+        (filteredPatch.tokenStyle === 'hero_mix' ||
+          filteredPatch.tokenStyle === 'hero_mix_4' ||
+          isMarvelHeroCharacter(filteredPatch.tokenStyle)) &&
+        filteredPatch.musicId === undefined &&
+        (st.prefs.musicId === 'none' || st.prefs.musicId === 'bgm_classic_ludo')
+      ) {
+        next.musicId = 'heroic-cinema';
+      }
+
       runSdk.savePreferences(next);
       sfx.setVolumes(next.volume, next.musicVolume);
-      if (filteredPatch.musicId !== undefined) {
+      if (filteredPatch.musicId !== undefined || next.musicId !== st.prefs.musicId) {
         if (next.musicId === 'none' || next.musicVolume <= 0.005) {
           sfx.stopMusic();
         } else {
@@ -1848,6 +1897,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         saveTokenUsedThisMatch: [false, false, false, false, false],
         pendingSaveToken: null,
         penaltySaveUsedThisMatch: [0, 0, 0, 0, 0],
+        progression: resetIncompleteMatchScopedMissions(st.progression),
         turnSecondsLeft: st.prefs.turnTimerEnabled ? st.prefs.turnTimerDuration : 0,
         turnAutoPlay: false,
         pendingCoachMove: null,
@@ -2007,8 +2057,11 @@ export const useGameStore = create<GameStoreState>((set, get) => {
 
       const localMissionSeat = st.players.findIndex((p) => !p.isAI);
       let nextProgression = st.progression;
+      let completedLuckyTasks: DailyMissionTask[] = [];
       if (pIdx === localMissionSeat && (lucky7.applied || rawDice[0] + rawDice[1] === 7)) {
-        nextProgression = recordMissionProgress(st.progression, 'lucky7', 1).nextState;
+        const luckyMissionRes = recordMissionProgress(st.progression, 'lucky7', 1);
+        nextProgression = luckyMissionRes.nextState;
+        completedLuckyTasks = luckyMissionRes.newlyCompleted;
       }
 
       set({
@@ -2039,6 +2092,13 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           sfx.play('lucky7');
           cur.showToast('✨ Lucky 7 Bonus! Converted into 6 + 6 + Extra Turn!');
           emitBanter(pIdx, 'lucky7');
+          if (completedLuckyTasks.length > 0) {
+            setTimeout(() => {
+              notifyCompletedMissions(completedLuckyTasks);
+            }, 2300);
+          }
+        } else if (completedLuckyTasks.length > 0) {
+          notifyCompletedMissions(completedLuckyTasks);
         } else if (finalDice[0] === 6 && finalDice[1] === 6) {
           emitBanter(pIdx, 'lucky_roll');
         } else if (player.isAI) {
@@ -2660,6 +2720,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         saveTokenUsedThisMatch: [false, false, false, false, false],
         pendingSaveToken: null,
         penaltySaveUsedThisMatch: [0, 0, 0, 0, 0],
+        ...(roomState.started ? {} : { progression: resetIncompleteMatchScopedMissions(st.progression) }),
         winAnimationCompleted: false,
         matchId: `online_${roomCode}`,
         matchStartedAt: roomState.started ? Date.now() : null,
@@ -2821,6 +2882,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         patch.saveTokenUsedThisMatch = [false, false, false, false, false];
         patch.pendingSaveToken = null;
         patch.penaltySaveUsedThisMatch = [0, 0, 0, 0, 0];
+        patch.progression = resetIncompleteMatchScopedMissions(st.progression);
         patch.winAnimationCompleted = false;
         patch.matchStartedAt = Date.now();
         if (typeof roomState.startedAt !== 'number' || roomState.startedAt <= 0) {
@@ -2878,13 +2940,18 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         });
         if (typeof st.mySeat === 'number' && st.mySeat >= 0 && st.mySeat < 5) {
           const curProg = get().progression;
-          const missionRes = recordMatchEndMissions(
-            curProg,
-            onlineMatchKey,
-            resyncWinner === st.mySeat,
-          );
+          const myRank = resyncRankings.find((r) => r.seat === st.mySeat)?.rank;
+          const missionRes = recordMatchEndMissions(curProg, onlineMatchKey, {
+            won: resyncWinner === st.mySeat,
+            is5Way: true,
+            rank: myRank,
+            matchCaptures: resyncStats[st.mySeat]?.captures_made ?? 0,
+          });
           if (missionRes.nextState !== curProg) {
             set({ progression: missionRes.nextState });
+          }
+          if (missionRes.newlyCompleted.length > 0) {
+            notifyCompletedMissions(missionRes.newlyCompleted);
           }
         }
       }
@@ -2919,8 +2986,17 @@ export const useGameStore = create<GameStoreState>((set, get) => {
                 : undefined;
             const curProg = get().progression;
             const capRes = recordMissionProgress(curProg, 'capture', capDelta, capDedup);
-            if (capRes.nextState !== curProg) {
-              set({ progression: capRes.nextState });
+            const cap5Res = syncMatchScopedMissionProgress(
+              capRes.nextState,
+              'capture3_5way',
+              nextStats[myIdx]?.captures_made || 0,
+            );
+            if (cap5Res.nextState !== curProg) {
+              set({ progression: cap5Res.nextState });
+            }
+            const doneTasks = [...capRes.newlyCompleted, ...cap5Res.newlyCompleted];
+            if (doneTasks.length > 0) {
+              notifyCompletedMissions(doneTasks);
             }
           }
 
@@ -2944,6 +3020,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
             const homeRes = recordMissionProgress(curProg, 'center_home', myHomeDelta, homeDedup);
             if (homeRes.nextState !== curProg) {
               set({ progression: homeRes.nextState });
+            }
+            if (homeRes.newlyCompleted.length > 0) {
+              notifyCompletedMissions(homeRes.newlyCompleted);
             }
           }
         }
@@ -3027,6 +3106,7 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       if (rollTimeout) clearTimeout(rollTimeout);
       const st = get();
       let nextProgression = st.progression;
+      let luckyCompletedTasks: DailyMissionTask[] = [];
       if (
         typeof st.mySeat === 'number' &&
         st.mySeat === player &&
@@ -3036,7 +3116,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           typeof actionSeq === 'number' && actionSeq > 0
             ? `roll:${st.roomCode || 'room'}:${actionSeq}`
             : undefined;
-        nextProgression = recordMissionProgress(st.progression, 'lucky7', 1, rollDedup).nextState;
+        const rollRes = recordMissionProgress(st.progression, 'lucky7', 1, rollDedup);
+        nextProgression = rollRes.nextState;
+        luckyCompletedTasks = rollRes.newlyCompleted;
       }
       const closePrompt =
         st.activeModal === 'coachSkip' ||
@@ -3050,6 +3132,15 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         ...(isAutoPlay ? { turnAutoPlay: true, turnSecondsLeft: 0 } : {}),
         ...(closePrompt ? { activeModal: null, pendingCoachMove: null, pendingGulMove: null } : {}),
       });
+      if (luckyCompletedTasks.length > 0) {
+        if (isLucky7) {
+          setTimeout(() => {
+            notifyCompletedMissions(luckyCompletedTasks);
+          }, 2300);
+        } else {
+          notifyCompletedMissions(luckyCompletedTasks);
+        }
+      }
       if (isAutoPlay && !st.turnAutoPlay) {
         get().showToast("⏱️ Time's up! Auto-playing...");
       }
@@ -3114,12 +3205,17 @@ export const useGameStore = create<GameStoreState>((set, get) => {
       });
 
       let nextProgression = st.progression;
+      let onlineCompletedTasks: DailyMissionTask[] = [];
       if (typeof st.mySeat === 'number' && st.mySeat >= 0 && st.mySeat < 5) {
-        nextProgression = recordMatchEndMissions(
-          st.progression,
-          onlineMatchKey,
-          winner === st.mySeat,
-        ).nextState;
+        const myRank = rankings.find((r) => r.seat === st.mySeat)?.rank;
+        const onlineMissionRes = recordMatchEndMissions(st.progression, onlineMatchKey, {
+          won: winner === st.mySeat,
+          is5Way: true,
+          rank: myRank,
+          matchCaptures: st.playerStats[st.mySeat]?.captures_made ?? 0,
+        });
+        nextProgression = onlineMissionRes.nextState;
+        onlineCompletedTasks = onlineMissionRes.newlyCompleted;
       }
 
       set({
@@ -3147,6 +3243,9 @@ export const useGameStore = create<GameStoreState>((set, get) => {
         whisperPreselectSeats: [],
         activeModal: 'victory',
       });
+      if (onlineCompletedTasks.length > 0) {
+        notifyCompletedMissions(onlineCompletedTasks);
+      }
     },
 
     playSyncedAiDialogue: (seatIdx, event, lineIdx) => {
@@ -3696,6 +3795,10 @@ export const useGameStore = create<GameStoreState>((set, get) => {
     },
 
     unlockSettingItemAction: (category, itemId, itemLabel, equipOnUnlock = true) => {
+      if (isGemsOnlyItem(category, itemId)) {
+        get().showToast(`👑 ${itemLabel || itemId} is Gems-only (350 💎)!`);
+        return;
+      }
       void showRewardedAd({
         placement: `settings_unlock_${category}`,
         label: `Unlock ${itemLabel || itemId}`,
@@ -3715,6 +3818,73 @@ export const useGameStore = create<GameStoreState>((set, get) => {
           get().showToast('Watch the full ad to unlock this item.');
         },
       });
+    },
+
+    useGemsForWishAction: (mode, seatIdx) => {
+      const st = get();
+      if (st.wishUsedThisMatch[seatIdx]) {
+        get().showToast('No More Wish for this match!');
+        return false;
+      }
+      const isSet = Boolean(st.wishSetThisMatch[seatIdx]);
+      const rollsLeft = st.wishRollsRemaining[seatIdx] ?? 0;
+      const player = st.players[seatIdx];
+      const isMyRollTurn =
+        (st.isOnline
+          ? st.mySeat === st.currentPlayer && seatIdx === st.mySeat
+          : st.currentPlayer === seatIdx && !player?.isAI) &&
+        !st.hasRolled &&
+        !st.isRolling &&
+        !st.turnAutoPlay;
+
+      if (mode === 'skip_cooldown' && (!isSet || rollsLeft <= 0)) {
+        return false;
+      }
+      if (mode === 'roll' && (!isSet || rollsLeft > 0 || !isMyRollTurn)) {
+        return false;
+      }
+
+      const spendRes = spendGemsForWish(st.progression, WISH_GEM_COST);
+      if (!spendRes.spent) {
+        get().showToast(
+          `💎 Need ${spendRes.cost} Streak Gems (earn Gems in Daily Missions!)`,
+        );
+        return false;
+      }
+
+      if (mode === 'set' || mode === 'change') {
+        set({ progression: spendRes.nextState });
+        get().openWishModal(seatIdx);
+        get().showToast(`💎 -${spendRes.cost} Gems • Pick your Lucky Wish!`);
+        return true;
+      }
+
+      if (mode === 'skip_cooldown') {
+        const nextCountdown = [...st.wishRollsRemaining];
+        nextCountdown[seatIdx] = 0;
+        set({
+          progression: spendRes.nextState,
+          wishRollsRemaining: nextCountdown,
+        });
+        if (st.isOnline) {
+          void import('../network/multiplayerClient').then(({ multiplayerClient }) => {
+            multiplayerClient.skipWishCooldown();
+          });
+        }
+        get().showToast(`⚡ Lucky Wish Cooldown Skipped! (-${spendRes.cost} 💎)`);
+        return true;
+      }
+
+      // mode === 'roll'
+      set({ progression: spendRes.nextState, activeModal: null });
+      if (st.isOnline) {
+        void import('../network/multiplayerClient').then(({ multiplayerClient }) => {
+          multiplayerClient.rollDice(true);
+        });
+      } else {
+        get().rollLocalDice(true);
+      }
+      return true;
     },
   };
 });

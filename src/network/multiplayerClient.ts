@@ -527,6 +527,12 @@ class MultiplayerClient {
     this.updateWish(wish, callback);
   }
 
+  public skipWishCooldown(
+    callback?: (res: { success?: boolean; wishRollsRemaining?: number; error?: string }) => void,
+  ): void {
+    this.ensureSocket().emit('ludo:skip_wish_cooldown', { token: this.token }, callback);
+  }
+
   public updateName(
     playerName: string,
     callback?: (res: { success?: boolean; name?: string; error?: string }) => void,

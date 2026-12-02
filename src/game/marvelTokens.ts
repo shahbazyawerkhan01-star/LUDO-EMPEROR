@@ -109,7 +109,7 @@ export const MARVEL_MIX_BY_SEAT: readonly MarvelHeroArchetypeId[] = [
   'hero_spidey',
   'hero_cap',
   'hero_thor',
-  'hero_panther',
+  'hero_hulk',
 ];
 
 export interface MarvelHeroDrawContext {
@@ -129,6 +129,7 @@ export interface MarvelHeroDrawContext {
   travelPhase: number;
   bounce: number;
   flightLift?: number;
+  moveProgress?: number;
   celebrateProgress: number;
   celebrateKind: 'capture' | 'home_stretch' | 'center_home' | 'bonus' | null;
 }
@@ -261,8 +262,8 @@ export function drawMarvelHeroToken(p: MarvelHeroDrawContext): void {
     isMoving,
     stepFraction,
     travelPhase,
-    bounce,
     flightLift = 0,
+    moveProgress = 0,
     celebrateProgress,
     celebrateKind,
   } = p;
@@ -286,20 +287,33 @@ export function drawMarvelHeroToken(p: MarvelHeroDrawContext): void {
   const activeCraft = isMoving || celebrating;
   const celWave = celebrating ? Math.sin(celebrateProgress * Math.PI) : 0;
   const craftPhase = isMoving ? travelPhase : celebrating ? celebrateProgress * Math.PI * 4 : nowMs * 0.004;
-  const movablePulse = !activeCraft && isMovable ? Math.sin(nowMs * 0.0085 + seatIdx * 0.9 + pawnIdx * 0.5) : 0;
+  const movablePulse = !activeCraft && isMovable ? Math.sin(nowMs * 0.006 + seatIdx * 0.9 + pawnIdx * 0.5) : 0;
 
   const isFlyer = charId === 'hero_iron' || charId === 'hero_thor' || charId === 'hero_strange' || charId === 'hero_scarlet';
-  const isJumper = charId === 'hero_hulk' || charId === 'hero_spidey';
-  const stepArc = isMoving ? Math.sin(Math.max(0, Math.min(1, stepFraction)) * Math.PI) : 0;
+  const isSwing = charId === 'hero_spidey';
+  const isLeap = charId === 'hero_hulk';
+  const moveT = Math.max(0, Math.min(1, moveProgress > 0 ? moveProgress : stepFraction));
 
-  let liftY = isJumper ? bounce : 0;
+  // Movie-accurate elevation: zero generic idle bouncing on tiles!
+  let liftY = 0;
   if (isFlyer) {
-    const hoverBob = Math.sin(nowMs * 0.006 + pawnIdx) * 2.2;
-    liftY += (isMoving ? Math.max(8, flightLift) : 4.2 + hoverBob) + (celebrating ? celWave * 14 : 0);
-  } else if (isMoving && isJumper) {
-    liftY += stepArc * (charId === 'hero_hulk' ? 16.5 : 14.5);
+    if (isMoving) {
+      const bankSwell = Math.sin(moveT * Math.PI * 2) * 1.6;
+      liftY = Math.max(10, flightLift) + bankSwell;
+    } else if (celebrating) {
+      liftY = 6 + celWave * 14;
+    } else {
+      // Smooth sustained aerial hover stance (no hopping)
+      liftY = 3.2 + Math.sin(nowMs * 0.0045 + seatIdx + pawnIdx) * 1.4;
+    }
+  } else if (isSwing && isMoving) {
+    // High-arc pendulum web-swing lift synced with overhead web anchor
+    liftY = flightLift > 0 ? flightLift : Math.sin(moveT * Math.PI) * 28;
+  } else if (isLeap && isMoving) {
+    // Single heavy ballistic Gamma Leap across the entire move
+    liftY = flightLift > 0 ? flightLift : Math.sin(moveT * Math.PI) * 30;
   } else if (celebrating) {
-    liftY += celWave * (charId === 'hero_hulk' ? 18 : 13);
+    liftY = celWave * (isLeap ? 18 : 11);
   }
 
   let leanFwd = 0;
@@ -311,18 +325,30 @@ export function drawMarvelHeroToken(p: MarvelHeroDrawContext): void {
     switch (charId) {
       case 'hero_iron':
       case 'hero_thor':
-        leanFwd = isMoving ? 7.8 : -1.2;
+        leanFwd = isMoving ? 8.4 : -1.2;
+        swaySide = isMoving ? Math.sin(moveT * Math.PI * 2) * 3.0 : 0;
         torsoSquashY = 0.94;
         break;
       case 'hero_hulk':
-        leanFwd = isMoving ? 5.2 : 1.0;
-        torsoSquashY = 0.85 + Math.abs(Math.sin(craftPhase * 1.1)) * 0.08;
-        swaySide = Math.sin(craftPhase * 1.1) * 2.2;
+        if (isMoving) {
+          // Ballistic launch crouch -> airborne stretch -> heavy smash descent
+          leanFwd = moveT < 0.2 ? 3.5 : moveT > 0.78 ? 8.2 : 5.6;
+          torsoSquashY = moveT < 0.14 || moveT > 0.86 ? 0.78 : 1.04;
+          swaySide = 0;
+        } else {
+          leanFwd = 1.5;
+          torsoSquashY = 0.86;
+        }
         break;
       case 'hero_spidey':
         if (isMoving) {
-          flipTilt = effFacing * stepFraction * Math.PI * 2;
-          leanFwd = 4.5;
+          // Pendulum swing tilt + mid-air Spider-flip peak
+          flipTilt =
+            moveT > 0.3 && moveT < 0.78
+              ? effFacing * ((moveT - 0.3) / 0.48) * Math.PI * 2
+              : effFacing * Math.sin(moveT * Math.PI) * 0.42;
+          leanFwd = 5.2;
+          torsoSquashY = 0.88;
         } else {
           torsoSquashY = 0.82;
           leanFwd = 2.0;
@@ -331,19 +357,19 @@ export function drawMarvelHeroToken(p: MarvelHeroDrawContext): void {
       case 'hero_panther':
       case 'hero_wolverine':
         torsoSquashY = 0.8;
-        leanFwd = isMoving ? 8.8 : 2.5;
+        leanFwd = isMoving ? 9.2 : 2.5;
         break;
       case 'hero_widow':
-        leanFwd = isMoving ? 5.6 : 1.0;
-        swaySide = Math.sin(craftPhase * 1.2) * 2.0;
+        leanFwd = isMoving ? 6.2 : 1.0;
+        swaySide = Math.sin(craftPhase * 1.2) * 1.6;
         break;
       case 'hero_strange':
       case 'hero_scarlet':
-        leanFwd = isMoving ? 4.4 : 0;
-        swaySide = Math.sin(craftPhase * 0.9) * 1.8;
+        leanFwd = isMoving ? 4.8 : 0;
+        swaySide = Math.sin(moveT * Math.PI * 2) * 2.4;
         break;
       case 'hero_cap':
-        leanFwd = isMoving ? 4.8 : 0.8;
+        leanFwd = isMoving ? 5.6 : 0.8;
         break;
     }
   }
@@ -385,11 +411,11 @@ export function drawMarvelHeroToken(p: MarvelHeroDrawContext): void {
   // Ground / Aerial Power VFX behind hero while moving or celebrating
   if (isMoving || celebrating) {
     if (charId === 'hero_iron') {
-      const jetLen = 9 + Math.sin(nowMs * 0.03) * 3;
+      const jetLen = 11 + Math.sin(nowMs * 0.03) * 3;
       const jL = mapPt(-3, -3.2, -3);
-      const jLEnd = mapPt(-6, -3.5, 4 + jetLen);
+      const jLEnd = mapPt(-7, -3.5, 4 + jetLen);
       const jR = mapPt(-3, 3.2, -3);
-      const jREnd = mapPt(-6, 3.5, 4 + jetLen);
+      const jREnd = mapPt(-7, 3.5, 4 + jetLen);
       gfx.moveTo(jL.x, jL.y).lineTo(jLEnd.x, jLEnd.y).stroke({ width: 4.5, color: 0x38bdf8, alpha: 0.85, cap: 'round' });
       gfx.moveTo(jR.x, jR.y).lineTo(jREnd.x, jREnd.y).stroke({ width: 4.5, color: 0x38bdf8, alpha: 0.85, cap: 'round' });
       gfx.moveTo(jL.x, jL.y).lineTo(jLEnd.x, jLEnd.y).stroke({ width: 2.0, color: 0xffffff, alpha: 0.9, cap: 'round' });
@@ -401,14 +427,27 @@ export function drawMarvelHeroToken(p: MarvelHeroDrawContext): void {
       gfx.moveTo(z1.x, z1.y).lineTo(z2.x, z2.y).lineTo(z3.x, z3.y)
         .stroke({ width: 2.2, color: 0x67e8f9, alpha: 0.85, cap: 'round', join: 'round' });
     } else if (charId === 'hero_hulk') {
-      const smashPulse = 0.55 + 0.45 * Math.sin(nowMs * 0.02);
-      const gc = mapGround(0, 0);
-      gfx.ellipse(gc.x, gc.y, 17, 7).stroke({ width: 2.2, color: 0x4ade80, alpha: 0.65 * smashPulse });
+      // Launch/landing seismic ground impact rings during Gamma Leap
+      const impactPhase = moveT < 0.25 ? moveT / 0.25 : moveT > 0.72 ? (moveT - 0.72) / 0.28 : 0;
+      if (impactPhase > 0 || celebrating) {
+        const ringProg = celebrating ? celebrateProgress : impactPhase;
+        const gc = mapGround(0, 0);
+        const rad = 14 + ringProg * 15;
+        gfx.ellipse(gc.x, gc.y, rad, rad * 0.42).stroke({
+          width: 2.6,
+          color: 0x4ade80,
+          alpha: Math.max(0.15, (1 - ringProg) * 0.85),
+        });
+      }
     } else if (charId === 'hero_spidey') {
-      const webStart = mapPt(5, 3, -26);
-      const webEnd = mapPt(18, 1, -40);
-      gfx.moveTo(webStart.x, webStart.y).lineTo(webEnd.x, webEnd.y)
-        .stroke({ width: 1.6, color: 0xf8fafc, alpha: 0.85, cap: 'round' });
+      // Taut overhead pendulum silk web-line anchored high above Spidey's swing arc
+      const webStart = mapPt(4, 2, -28);
+      const swingLagFwd = (0.5 - moveT) * 26;
+      const webAnchorX = webStart.x + ux * (18 + swingLagFwd);
+      const webAnchorY = -liftY * 0.25 - 64;
+      gfx.moveTo(webStart.x, webStart.y).lineTo(webAnchorX, webAnchorY)
+        .stroke({ width: 1.7, color: 0xf8fafc, alpha: 0.9, cap: 'round' });
+      gfx.circle(webAnchorX, webAnchorY, 2.0).fill({ color: 0xffffff, alpha: 0.85 });
     } else if (charId === 'hero_panther' || charId === 'hero_wolverine') {
       const slashC = charId === 'hero_panther' ? 0xc084fc : 0xfef08a;
       const t1 = mapPt(-8, -3, -18);
@@ -447,16 +486,17 @@ export function drawMarvelHeroToken(p: MarvelHeroDrawContext): void {
   const stanceSide = isHulk ? 4.8 : 3.5;
   const hipL = mapPt(0, -stanceSide * 0.72, hipY);
   const hipR = mapPt(0, stanceSide * 0.72, hipY);
-  const stride = isMoving && !isFlyer ? Math.sin(craftPhase * 1.35) * 7.6 : 0;
+  const isAerialPose = isFlyer || ((isSwing || isLeap) && isMoving);
+  const stride = isMoving && !isAerialPose ? Math.sin(craftPhase * 1.35) * 7.6 : 0;
 
-  const footL = !activeCraft || isFlyer
-    ? mapPt(isFlyer && isMoving ? -2.5 : 0.4, -stanceSide, footY)
+  const footL = !activeCraft || isAerialPose
+    ? mapPt(isAerialPose && isMoving ? -3.0 : 0.4, -stanceSide, footY - (isSwing && isMoving ? 3.5 : 0))
     : mapPt(-stride * 0.7, -stanceSide, footY - Math.max(0, -stride) * 0.4);
-  const footR = !activeCraft || isFlyer
-    ? mapPt(isFlyer && isMoving ? 1.5 : 0.4, stanceSide, footY)
+  const footR = !activeCraft || isAerialPose
+    ? mapPt(isAerialPose && isMoving ? 2.2 : 0.4, stanceSide, footY - (isLeap && isMoving ? 2.5 : 0))
     : mapPt(stride * 0.7, stanceSide, footY - Math.max(0, stride) * 0.4);
-  const toeL = mapPt((footL === hipL ? 0 : isFlyer ? 1 : 3.2) + (!activeCraft || isFlyer ? 0 : -stride * 0.7), -stanceSide, footY);
-  const toeR = mapPt((footR === hipR ? 0 : isFlyer ? 4.5 : 3.2) + (!activeCraft || isFlyer ? 0 : stride * 0.7), stanceSide, footY);
+  const toeL = mapPt((footL === hipL ? 0 : isAerialPose ? 1 : 3.2) + (!activeCraft || isAerialPose ? 0 : -stride * 0.7), -stanceSide, footY);
+  const toeR = mapPt((footR === hipR ? 0 : isAerialPose ? 4.5 : 3.2) + (!activeCraft || isAerialPose ? 0 : stride * 0.7), stanceSide, footY);
 
   const drawLeg = (hipPt: { x: number; y: number }, footPt: { x: number; y: number }, toePt: { x: number; y: number }) => {
     drawCapsuleLimb(gfx, hipPt.x, hipPt.y, footPt.x, footPt.y, legThick, pal.pants);

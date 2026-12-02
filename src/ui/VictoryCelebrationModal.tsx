@@ -6,7 +6,14 @@ import {
   resolveCharacterId,
   type CharacterArchetypeId,
   type CharacterGender,
+  type MarvelHeroArchetypeId,
 } from '../game/characterTokens';
+import {
+  computeMarvelShaderUniforms,
+  createMarvelWebGLRenderer,
+  getHeroCameraShakeOffset,
+  renderMarvelHero2DFallback,
+} from '../game/marvelVictoryShader';
 import { getPlayerColor, stripSeatTag } from '../game/rules';
 import { drawFullScreenTokenCelebration, getTokenDisplayBadge } from '../game/tokenCanvasPreview';
 import { multiplayerClient } from '../network/multiplayerClient';
@@ -433,6 +440,101 @@ const FireworksCanvas: React.FC<FireworksCanvasProps> = ({ accentHex, heroAccent
   );
 };
 
+const MarvelVictoryShaderCanvas: React.FC<{
+  heroId: MarvelHeroArchetypeId;
+}> = ({ heroId }) => {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const surgeRef = useRef(0.8);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+    const renderer = createMarvelWebGLRenderer(canvas);
+    const fallbackCtx = renderer ? null : canvas.getContext('2d');
+
+    let logicalW = Math.max(320, canvas.parentElement?.clientWidth || 720);
+    let logicalH = Math.max(320, canvas.parentElement?.clientHeight || 1280);
+
+    const resize = () => {
+      const parent = canvas.parentElement;
+      logicalW = Math.max(320, parent?.clientWidth || 720);
+      logicalH = Math.max(320, parent?.clientHeight || 1280);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.round(logicalW * dpr);
+      canvas.height = Math.round(logicalH * dpr);
+      if (fallbackCtx) {
+        fallbackCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+    };
+    resize();
+
+    const ro = typeof ResizeObserver !== 'undefined' && canvas.parentElement
+      ? new ResizeObserver(resize)
+      : null;
+    if (ro && canvas.parentElement) ro.observe(canvas.parentElement);
+
+    const startedAt = performance.now();
+    let lastTs = startedAt;
+    let rafId = 0;
+
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0.004, (now - lastTs) / 1000));
+      lastTs = now;
+      surgeRef.current = Math.max(0, surgeRef.current - dt * 1.45);
+      const elapsedMs = now - startedAt;
+
+      if (renderer) {
+        const uniforms = computeMarvelShaderUniforms(
+          heroId,
+          canvas.width,
+          canvas.height,
+          elapsedMs,
+          surgeRef.current,
+          reducedMotion,
+        );
+        renderer.render(uniforms);
+      } else if (fallbackCtx) {
+        renderMarvelHero2DFallback(fallbackCtx, logicalW, logicalH, {
+          heroId,
+          elapsedMs,
+          surgeStrength: surgeRef.current,
+          reducedMotion,
+        });
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(rafId);
+      ro?.disconnect();
+      renderer?.dispose();
+    };
+  }, [heroId]);
+
+  return (
+    <canvas
+      id="victory-marvel-shader-canvas"
+      ref={canvasRef}
+      onPointerDown={() => {
+        surgeRef.current = 1.25;
+      }}
+      style={{
+        position: 'absolute',
+        inset: 0,
+        width: '100%',
+        height: '100%',
+        cursor: 'crosshair',
+        zIndex: 1,
+      }}
+    />
+  );
+};
+
 const VictoryTokenStage: React.FC<{
   charId: CharacterArchetypeId | null;
   gender: CharacterGender;
@@ -445,6 +547,12 @@ const VictoryTokenStage: React.FC<{
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
+
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const heroId = charId && isMarvelHeroCharacter(charId) ? charId : null;
+    const startedAt = Date.now();
 
     let rafId = 0;
     const syncSize = () => {
@@ -461,15 +569,24 @@ const VictoryTokenStage: React.FC<{
     if (ro && canvas.parentElement) ro.observe(canvas.parentElement);
 
     const tick = () => {
+      const now = Date.now();
       const w = canvas.parentElement?.clientWidth || canvas.clientWidth || 720;
       const h = canvas.parentElement?.clientHeight || canvas.clientHeight || 720;
+      const shake = getHeroCameraShakeOffset(heroId, now - startedAt, reducedMotion);
+      if (shake.x !== 0 || shake.y !== 0 || shake.rotDeg !== 0) {
+        canvas.style.transform = `translate3d(${shake.x.toFixed(2)}px, ${shake.y.toFixed(2)}px, 0) rotate(${shake.rotDeg.toFixed(2)}deg)`;
+      } else if (canvas.style.transform) {
+        canvas.style.transform = '';
+      }
+
       drawFullScreenTokenCelebration(ctx, w, h, {
         charId,
         gender,
         colorHex,
-        nowMs: Date.now(),
+        nowMs: now,
         celebrateKind: 'center_home',
         intensity: 1,
+        reducedMotion,
       });
       rafId = requestAnimationFrame(tick);
     };
@@ -594,13 +711,17 @@ export const VictoryCelebrationModal: React.FC = () => {
         display: 'flex',
         alignItems: showSummaryCard ? 'center' : 'flex-end',
         justifyContent: 'center',
-        background: showSummaryCard ? 'rgba(4, 6, 14, 0.64)' : 'rgba(4, 6, 14, 0.14)',
-        backdropFilter: showSummaryCard ? 'blur(4px)' : 'none',
+        background: showSummaryCard ? 'rgba(2, 7, 10, 0.72)' : 'rgba(2, 7, 10, 0.16)',
+        backdropFilter: showSummaryCard ? 'blur(5px)' : 'none',
         padding: '16px',
         transition: 'background 0.3s ease',
       }}
     >
-      <FireworksCanvas accentHex={winnerColor} heroAccentHex={heroAccentHex} />
+      {winnerHeroMeta ? (
+        <MarvelVictoryShaderCanvas heroId={winnerHeroMeta.id} />
+      ) : (
+        <FireworksCanvas accentHex={winnerColor} heroAccentHex={heroAccentHex} />
+      )}
       {!showSummaryCard && (
         <VictoryTokenStage
           charId={winnerCharId}
@@ -610,24 +731,24 @@ export const VictoryCelebrationModal: React.FC = () => {
       )}
 
       <div
-        className="pointer-events-none absolute top-3 right-3 z-[3] rounded-lg border border-[#f1c40f]/40 bg-black/55 px-3 py-1 font-display text-[11px] font-bold text-[#f1c40f]"
+        className="pointer-events-none absolute top-3 right-3 z-[3] rounded-lg border border-[#0297DE]/60 bg-[#02070A]/80 px-3 py-1 font-display text-[11px] font-bold text-[#38bdf8]"
       >
-        🎆 Tap sky for extra fireworks
+        {winnerHeroMeta ? '⚡ Tap screen for hero power surge' : '🎆 Tap sky for extra fireworks'}
       </div>
 
       {!winAnimationCompleted ? (
         <div
-          className="relative z-[3] mb-3 flex w-full max-w-[540px] flex-wrap items-center justify-between gap-3 rounded-xl border border-[#f1c40f]/75 bg-black/78 px-4 py-3 shadow-2xl backdrop-blur-md"
+          className="frost-box relative z-[3] mb-3 flex w-full max-w-[540px] flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3"
         >
           <div className="flex items-center gap-2.5">
             <span className="text-2xl" aria-hidden="true">
               {winnerTokenBadge.emoji}
             </span>
             <div>
-              <div className="font-display text-sm font-bold text-[#f1c40f]">
+              <div className="font-display text-sm font-bold text-[#FC734D]">
                 {winner !== null ? `${winnerTokenBadge.title} • ${winnerName} Wins!` : 'Match Finished!'}
               </div>
-              <div className="text-[11px] font-medium text-white/75">
+              <div className="text-[11px] font-medium text-[#94a3b8]">
                 Full-screen hero victory celebration — preparing leaderboard...
               </div>
             </div>
@@ -636,25 +757,25 @@ export const VictoryCelebrationModal: React.FC = () => {
           <button
             type="button"
             onClick={() => setWinAnimationCompleted(true)}
-            className="cursor-pointer rounded-lg border border-[#f1c40f]/60 bg-[#f1c40f]/20 px-3 py-1.5 font-display text-xs font-bold text-[#f1c40f] transition-colors hover:bg-[#f1c40f]/30"
+            className="cursor-pointer rounded-lg border border-[#0297DE]/70 bg-[#0297DE]/25 px-3 py-1.5 font-display text-xs font-bold text-[#38bdf8] transition-colors hover:bg-[#0297DE]/40 hover:text-white"
           >
             View Summary
           </button>
         </div>
       ) : fireworksOnly ? (
         <div
-          className="relative z-[3] mb-3 flex w-full max-w-[560px] flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-[#f1c40f]/80 bg-black/80 px-4 py-3 shadow-2xl backdrop-blur-md"
+          className="frost-box relative z-[3] mb-3 flex w-full max-w-[560px] flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-[#0297DE] px-4 py-3"
         >
           <div className="flex items-center gap-2.5">
             <span className="text-2xl" aria-hidden="true">
               {winnerTokenBadge.emoji}
             </span>
             <div>
-              <div className="font-display text-sm font-bold text-[#f1c40f]">
+              <div className="font-display text-sm font-bold text-[#FC734D]">
                 {winnerTokenBadge.title} · {winnerName} — #1 Champion
               </div>
               {myRanking && (
-                <div className="text-[11px] font-semibold text-white/80 tabular-nums">
+                <div className="text-[11px] font-semibold text-[#f8fafc] tabular-nums">
                   Your Position: #{myRanking.rank} ({formatOrdinalPosition(myRanking.rank)} ·{' '}
                   {myRanking.percentage}%)
                 </div>
@@ -666,14 +787,14 @@ export const VictoryCelebrationModal: React.FC = () => {
             <button
               type="button"
               onClick={() => setFireworksOnly(false)}
-              className="cursor-pointer rounded-xl border border-[#f1c40f]/60 bg-[#f1c40f]/20 px-3 py-2 font-display text-xs font-bold text-[#f1c40f] hover:bg-[#f1c40f]/30"
+              className="cursor-pointer rounded-xl border border-[#0297DE]/70 bg-[#0297DE]/25 px-3 py-2 font-display text-xs font-bold text-[#38bdf8] hover:bg-[#0297DE]/40 hover:text-white"
             >
               Summary
             </button>
             <button
               type="button"
               onClick={handleMainMenu}
-              className="cursor-pointer rounded-xl border border-white/25 bg-white/10 px-3 py-2 font-display text-xs font-bold text-white"
+              className="cursor-pointer rounded-xl border border-[#0297DE]/40 bg-[#05121d] px-3 py-2 font-display text-xs font-bold text-[#f8fafc] hover:border-[#38bdf8]"
             >
               Main Menu
             </button>
@@ -681,7 +802,7 @@ export const VictoryCelebrationModal: React.FC = () => {
               <button
                 type="button"
                 onClick={handlePlayAgain}
-                className="cursor-pointer rounded-xl bg-[#27ae60] px-3 py-2 font-display text-xs font-bold text-white"
+                className="cursor-pointer rounded-xl bg-gradient-to-r from-[#FC734D] to-[#ff8866] px-3 py-2 font-display text-xs font-bold text-white"
               >
                 Play Again
               </button>
