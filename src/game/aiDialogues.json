@@ -1558,8 +1558,8 @@
         "roman": "Oh non mais c'est pas vrai !"
       },
       {
-        "text": "Comment oses-tu toucher à mon pion ! Tu vas le payer très cher ! 😡🔥",
-        "roman": "Comment oses-tu toucher a mon pion !"
+        "text": "Comment oses-tu toucher à mon jeton ! Tu vas le payer très cher ! 😡🔥",
+        "roman": "Comment oses-tu toucher a mon jeton !"
       },
       {
         "text": "Ma vengeance sera terrible, retiens bien mes paroles ! ⚔️👿",
@@ -1602,7 +1602,7 @@
         "roman": "Regardez mon tapis rouge !"
       },
       {
-        "text": "Que personne n'ose approcher mon pion ici ! Reculez ! 😡🔥",
+        "text": "Que personne n'ose approcher mon jeton ici ! Reculez ! 😡🔥",
         "roman": "Que personne n'ose approcher !"
       },
       {
@@ -1620,15 +1620,15 @@
     ],
     "pawn_home": [
       {
-        "text": "Pion sécurisé dans le sanctuaire ! Touche-y si tu peux ! 😂💪",
-        "roman": "Pion securise !"
+        "text": "Jeton sécurisé dans le sanctuaire ! Touche-y si tu peux ! 😂💪",
+        "roman": "Jeton securise !"
       },
       {
         "text": "Et de un de sécurisé ! Maintenant, j'écrase le reste ! 😡🔥",
         "roman": "Et de un securise !"
       },
       {
-        "text": "Sain et sauf à la maison ! Un autre pion validé ! 🎉🏠",
+        "text": "Sain et sauf à la maison ! Un autre jeton validé ! 🎉🏠",
         "roman": "Sain et sauf a la maison !"
       },
       {
@@ -1967,15 +1967,15 @@
       "Lemparan kerajaan! Angka yang sangat pantas untuk mahkota! 👑⚡"
     ],
     "capture": [
-      "Hahaha! Kupulangkan pionmu langsung ke markas! Dadah! 😂👋",
+      "Hahaha! Kupulangkan tokenmu langsung ke markas! Dadah! 😂👋",
       "Berani menghalangi jalanku? Rasakan akibatnya sekarang! K.O.! 😡💥",
       "Target terkunci dan tereliminasi! Balik ke kandang! 🎉🔥",
       "Jangan baper ya, ini cuma strategi keras Ludo! Semoga beruntung nanti! 😏🎯",
-      "Gubrak! Pionmu ditendang keluar! Silakan menangis di pojokan! ⚡💀"
+      "Gubrak! Tokenmu ditendang keluar! Silakan menangis di pojokan! ⚡💀"
     ],
     "captured": [
-      "Aduh parah banget! Siapa yang tega menabrak pionku begini! 😂💔",
-      "Beraninya kamu memakan pionku! Kamu akan membayar mahal! 😡🔥",
+      "Aduh parah banget! Siapa yang tega menabrak tokenku begini! 😂💔",
+      "Beraninya kamu memakan tokenku! Kamu akan membayar mahal! 😡🔥",
       "Dendamku akan sangat kejam, ingat baik-baik kata-kataku! ⚔️👿",
       "Nikmati selagi bisa! Serangan balikku akan sangat dahsyat! 😏🚀",
       "Sial banget! Tepat di depan gerbang rumah kena makan! 😭⚡"
@@ -1989,15 +1989,15 @@
     ],
     "home_stretch": [
       "Hahaha! Lihat karpet merahku menuju kemenangan! Beri jalan! 😂🚀",
-      "Jangan coba-coba menyentuh pionku di sini! Awas ya! 😡🔥",
+      "Jangan coba-coba menyentuh tokenku di sini! Awas ya! 😡🔥",
       "Garis akhir di depan mata! Kemenangan tinggal selangkah lagi! 🏁✨",
       "Kalian tertinggal jauh sekali! Sampai jumpa di podium juara! 😏👑",
       "Jantung berdebar kencang! Tinggal satu angka lagi untuk menang! 💓🎲"
     ],
     "pawn_home": [
-      "Hahaha! Pion aman di dalam rumah! Coba kalau bisa disentuh! 😂💪",
-      "Satu pion terkunci aman, sekarang giliran menghabisi sisanya! 😡🔥",
-      "Aman sentosa di rumah! Satu pion lagi sukses masuk! 🎉🏠",
+      "Hahaha! Token aman di dalam rumah! Coba kalau bisa disentuh! 😂💪",
+      "Satu token terkunci aman, sekarang giliran menghabisi sisanya! 😡🔥",
+      "Aman sentosa di rumah! Satu token lagi sukses masuk! 🎉🏠",
       "Presisi luar biasa! Masuk dengan gaya seorang kaisar! 😏👑",
       "Lega sekali rasanya! Gelar juara sudah semakin dekat! ✨🎯"
     ],

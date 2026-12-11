@@ -1,6 +1,9 @@
 export type AdKind = 'rewarded' | 'interstitial';
 
 export interface LudoExternalAdSdk {
+  approved?: boolean;
+  bannerLoaded?: boolean;
+  isBannerReady?: (placement?: string) => boolean;
   preloadInterstitial?: (placement: string) => Promise<void> | void;
   isInterstitialReady?: (placement: string) => boolean;
   showInterstitial?: (placement: string) => Promise<boolean | void> | boolean | void;
@@ -57,6 +60,7 @@ let activeFallbackCallbacks: {
 } | null = null;
 let fallbackInterval: ReturnType<typeof setInterval> | null = null;
 const overlayListeners = new Set<(state: AdOverlayState | null) => void>();
+const bannerListeners = new Set<(loaded: boolean) => void>();
 
 function getExternalSdk(): LudoExternalAdSdk | undefined {
   if (typeof window === 'undefined') return undefined;
@@ -115,7 +119,58 @@ export function markAdCompleted(nowMs = Date.now()): void {
   lastAdCompletedAt = nowMs;
 }
 
+export function isBannerAdLoaded(placement = 'hud_banner'): boolean {
+  const sdk = getExternalSdk();
+  if (!sdk || sdk.approved === false) return false;
+  if (typeof sdk.isBannerReady === 'function') {
+    try {
+      return Boolean(sdk.isBannerReady(placement));
+    } catch {
+      return false;
+    }
+  }
+  return sdk.bannerLoaded === true;
+}
+
+export function notifyBannerAdStatus(): void {
+  const loaded = isBannerAdLoaded();
+  bannerListeners.forEach((listener) => {
+    try {
+      listener(loaded);
+    } catch {
+      // Keep listeners resilient
+    }
+  });
+}
+
+export function subscribeBannerAdStatus(listener: (loaded: boolean) => void): () => void {
+  bannerListeners.add(listener);
+  listener(isBannerAdLoaded());
+  return () => {
+    bannerListeners.delete(listener);
+  };
+}
+
+export function isRewardedAdsEnabled(): boolean {
+  const sdk = getExternalSdk();
+  return Boolean(
+    sdk &&
+      sdk.approved !== false &&
+      typeof sdk.showRewarded === 'function'
+  );
+}
+
+export function isInterstitialAdsEnabled(): boolean {
+  const sdk = getExternalSdk();
+  return Boolean(
+    sdk &&
+      sdk.approved !== false &&
+      typeof sdk.showInterstitial === 'function'
+  );
+}
+
 export function isInterstitialAdReady(placement = 'default'): boolean {
+  if (!isInterstitialAdsEnabled()) return false;
   const sdk = getExternalSdk();
   if (sdk?.isInterstitialReady) {
     try {
@@ -128,6 +183,7 @@ export function isInterstitialAdReady(placement = 'default'): boolean {
 }
 
 export function isRewardedAdReady(placement = 'default'): boolean {
+  if (!isRewardedAdsEnabled()) return false;
   const sdk = getExternalSdk();
   if (sdk?.isRewardedReady) {
     try {
@@ -140,6 +196,9 @@ export function isRewardedAdReady(placement = 'default'): boolean {
 }
 
 export function preloadInterstitialAd(placement: string): Promise<boolean> {
+  if (!isInterstitialAdsEnabled()) {
+    return Promise.resolve(false);
+  }
   const key = preloadKey('interstitial', placement);
   const existing = inFlightPreloads.get(key);
   if (existing) return existing;
@@ -165,6 +224,9 @@ export function preloadInterstitialAd(placement: string): Promise<boolean> {
 }
 
 export function preloadRewardedAd(placement: string): Promise<boolean> {
+  if (!isRewardedAdsEnabled()) {
+    return Promise.resolve(false);
+  }
   const key = preloadKey('rewarded', placement);
   const existing = inFlightPreloads.get(key);
   if (existing) return existing;
@@ -264,7 +326,12 @@ export function forfeitFallbackAd(): void {
 }
 
 export async function showInterstitialAd(options: ShowAdOptions): Promise<ShowAdResult> {
-  const { placement, force = false, label = 'Sponsored Break', onAdComplete, onAdError } = options;
+  const { placement, force = false, onAdComplete, onAdError } = options;
+
+  if (!isInterstitialAdsEnabled()) {
+    onAdComplete?.();
+    return { shown: false, skippedReason: 'not_ready' };
+  }
 
   if (activeOverlay) {
     onAdComplete?.();
@@ -331,35 +398,17 @@ export async function showInterstitialAd(options: ShowAdOptions): Promise<ShowAd
     }
   }
 
-  // Fallback interactive 3s overlay in browser environments without external SDK
-  if (typeof window === 'undefined') {
-    readyPlacements.delete(preloadKey('interstitial', placement));
-    markAdCompleted();
-    void preloadInterstitialAd(placement);
-    onAdComplete?.();
-    return { shown: true };
-  }
-
-  return new Promise<ShowAdResult>((resolve) => {
-    openFallbackOverlay(
-      'interstitial',
-      placement,
-      label,
-      FALLBACK_INTERSTITIAL_SECONDS,
-      () => {
-        onAdComplete?.();
-        resolve({ shown: true });
-      },
-      (reason) => {
-        onAdError?.(reason);
-        resolve({ shown: false, skippedReason: 'error' });
-      }
-    );
-  });
+  onAdComplete?.();
+  return { shown: false, skippedReason: 'not_ready' };
 }
 
 export async function showRewardedAd(options: ShowAdOptions): Promise<ShowAdResult> {
-  const { placement, label = 'Rewarded Video', onAdComplete, onAdError } = options;
+  const { placement, onAdComplete, onAdError } = options;
+
+  if (!isRewardedAdsEnabled()) {
+    onAdError?.('not_ready');
+    return { shown: false, skippedReason: 'not_ready' };
+  }
 
   if (activeOverlay) {
     onAdError?.('busy');
@@ -397,30 +446,8 @@ export async function showRewardedAd(options: ShowAdOptions): Promise<ShowAdResu
     }
   }
 
-  if (typeof window === 'undefined') {
-    readyPlacements.delete(preloadKey('rewarded', placement));
-    markAdCompleted();
-    void preloadRewardedAd(placement);
-    onAdComplete?.();
-    return { shown: true };
-  }
-
-  return new Promise<ShowAdResult>((resolve) => {
-    openFallbackOverlay(
-      'rewarded',
-      placement,
-      label,
-      FALLBACK_REWARDED_SECONDS,
-      () => {
-        onAdComplete?.();
-        resolve({ shown: true });
-      },
-      (reason) => {
-        onAdError?.(reason);
-        resolve({ shown: false, skippedReason: 'error' });
-      }
-    );
-  });
+  onAdError?.('not_ready');
+  return { shown: false, skippedReason: 'not_ready' };
 }
 
 export function resetAdServiceForTests(): void {
@@ -431,4 +458,5 @@ export function resetAdServiceForTests(): void {
   readyPlacements.clear();
   lastAdCompletedAt = 0;
   notifyOverlayListeners();
+  notifyBannerAdStatus();
 }

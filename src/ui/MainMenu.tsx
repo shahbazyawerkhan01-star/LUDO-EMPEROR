@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { LANGUAGE_OPTIONS, translate } from '../i18n';
-import { preloadRewardedAd } from '../sdk/adService';
+import { isRewardedAdsEnabled, preloadRewardedAd } from '../sdk/adService';
 import { getDailyRewardStatus, getLocalDateKey } from '../sdk/progression';
 import { useGameStore } from '../state/store';
 
@@ -18,7 +18,9 @@ export const MainMenu: React.FC = () => {
 
   useEffect(() => {
     refreshDailyMissionsAction();
-    void preloadRewardedAd('daily_bonus_progress');
+    if (isRewardedAdsEnabled()) {
+      void preloadRewardedAd('daily_bonus_progress');
+    }
     const id = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(id);
   }, [refreshDailyMissionsAction]);
@@ -132,7 +134,7 @@ export const MainMenu: React.FC = () => {
                   <div className="flex flex-wrap items-center gap-2">
                     <span>{translate(lang, 'tournament')}</span>
                     <span className="dice-silver-badge rounded-md px-2 py-0.5 font-display text-[10px] font-extrabold tracking-wider uppercase whitespace-nowrap shrink-0">
-                      Coming Soon
+                      Coming soon
                     </span>
                   </div>
                   <span className="btn-subtitle">{translate(lang, 'tournament_sub')}</span>
@@ -174,7 +176,7 @@ export const MainMenu: React.FC = () => {
                 <span className="btn-icon">🎁</span>
                 <div className="min-w-0 flex-1 text-left">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="truncate">Daily Reward Spin</span>
+                    <span className="truncate">Daily Reward</span>
                     <span
                       className={`shrink-0 whitespace-nowrap rounded-md px-2 py-0.5 font-display text-[11px] font-bold uppercase ${
                         dailySpinReady
@@ -193,7 +195,7 @@ export const MainMenu: React.FC = () => {
                   </div>
                   <span className="btn-subtitle truncate tabular-nums">
                     {dailyStatus.allUnlocked
-                      ? 'All cosmetic rewards unlocked'
+                      ? 'All virtual cosmetic rewards unlocked'
                       : dailyStatus.canClaim
                         ? `Free ${dailyStatus.nextCategoryLabel} unlock ready • Claims: ${dailyStatus.claimCount}`
                         : `Next in ${dailyStatus.formattedCountdown} • Bonus ${dailyStatus.bonusAdProgress}/${dailyStatus.bonusTarget}`}
@@ -228,7 +230,7 @@ export const MainMenu: React.FC = () => {
                     </span>
                   </div>
                   <span className="btn-subtitle truncate tabular-nums">
-                    {missionsDoneCount}/3 Complete · 🔥 {streakCount}d Streak · 💎 {streakGems} Gems
+                    {missionsDoneCount}/3 Complete · 🔥 {streakCount}d Streak · 💎 {streakGems} Virtual Gems
                   </span>
                 </div>
               </button>
@@ -256,6 +258,19 @@ export const MainMenu: React.FC = () => {
                   <span className="btn-subtitle">{translate(lang, 'settings_sub')}</span>
                 </div>
               </button>
+
+              <button
+                type="button"
+                id="privacy-safety-menu-btn"
+                className="main-menu-btn"
+                onClick={() => setActiveModal('privacy')}
+              >
+                <span className="btn-icon">🛡️</span>
+                <div className="min-w-0 flex-1 text-left">
+                  <span>Privacy &amp; Data Safety</span>
+                  <span className="btn-subtitle">RAM-only voice/whispers • Virtual-only rewards</span>
+                </div>
+              </button>
             </div>
           </div>
         </div>
@@ -281,6 +296,14 @@ export const MainMenu: React.FC = () => {
           onClick={toggleMute}
         >
           {isMuted ? '🔇' : '🔊'}
+        </button>
+        <button
+          type="button"
+          className="music-btn"
+          title="Privacy & Data Safety"
+          onClick={() => setActiveModal('privacy')}
+        >
+          🛡️
         </button>
         <button
           type="button"

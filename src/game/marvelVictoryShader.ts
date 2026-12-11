@@ -195,49 +195,49 @@ void main() {
   // Hero-specific procedural shader layers
   float heroFx = 0.0;
 
-  // Iron Man (0): Anamorphic HUD reticles + repulsor core flare
+  // Sky Blazer (0): Anamorphic HUD reticles + photon core flare
   if (u_heroIndex < 0.5) {
     float hudRing = exp(-abs(r - 0.42) * 38.0) * (0.5 + 0.5 * cos(ang * 8.0 - u_time * 2.5));
     float anamorphic = exp(-abs(uv.y) * 28.0) * exp(-abs(uv.x) * 2.2);
     heroFx = hudRing + anamorphic * 0.9;
   }
-  // Captain America (1): Vibranium concentric star rings
+  // Aegis Knight (1): Alloy concentric star rings
   else if (u_heroIndex < 1.5) {
     float star = abs(cos(ang * 2.5) * 0.14 + 0.36 - r);
     heroFx = exp(-star * 26.0) * 0.85 + exp(-abs(r - 0.55) * 24.0) * 0.45;
   }
-  // Thor (2): Branching jagged lightning bolts & Bifrost ring
+  // Storm Titan (2): Branching jagged lightning bolts & prism ring
   else if (u_heroIndex < 2.5) {
     float n1 = noise(vec2(r * 6.0 - u_time * 3.0, ang * 4.0));
     float bolt = exp(-abs(sin(ang * 3.0 + n1 * 3.2)) * 18.0) * smoothstep(0.1, 0.9, r);
     float bifrost = exp(-abs(r - 0.48) * 18.0);
     heroFx = bolt * (0.65 + 0.5 * u_pulse) + bifrost * 0.55;
   }
-  // Hulk (3): Ground Voronoi-style gamma fissures + shockwaves
+  // Jade Colossus (3): Ground Voronoi-style seismic fissures + shockwaves
   else if (u_heroIndex < 3.5) {
     float nFissure = abs(noise(uv * 5.5 + vec2(0.0, u_time * 0.35)) - 0.5);
     float crack = exp(-nFissure * 34.0) * smoothstep(0.12, 0.85, r);
     heroFx = crack * (0.9 + u_pulse * 0.8) + shockRing * 0.6;
   }
-  // Spider-Man (4): Dimensional web grid vortex
+  // Neon Acrobat (4): Dimensional kinetic ring vortex
   else if (u_heroIndex < 4.5) {
     float radialWeb = exp(-abs(sin(ang * 8.0)) * 22.0);
     float ringWeb = exp(-abs(sin(r * 22.0 - u_time * 2.0)) * 14.0);
     heroFx = (radialWeb * 0.45 + ringWeb * 0.55) * smoothstep(0.08, 0.85, r);
   }
-  // Panther (5) & Wolverine (9): Kinetic triple slash shock arcs
+  // Night Jaguar (5) & Cyber Fang (9): Kinetic triple slash shock arcs
   else if (u_heroIndex < 5.5 || u_heroIndex > 8.5) {
     float diag = uv.x * 0.72 + uv.y * 0.68;
     float slash = exp(-abs(sin((diag - fract(u_time * 0.55) * 1.4 + 0.7) * 14.0)) * 14.0)
                 * step(abs(diag), 0.36);
     heroFx = slash * 0.85;
   }
-  // Widow (6): Twin high-voltage electric arc rings
+  // Crimson Agent (6): Twin high-voltage electric arc rings
   else if (u_heroIndex < 6.5) {
     float arc1 = exp(-abs(r - 0.38 - 0.03 * sin(ang * 6.0 + u_time * 8.0)) * 32.0);
     heroFx = arc1 * 0.95;
   }
-  // Doctor Strange (7) & Scarlet Witch (8): Rotating Eldritch / Chaos sacred geometry
+  // Astral Sage (7) & Starlight Mystic (8): Rotating rune & starlight sacred geometry
   else {
     float rotA = ang + u_time * (u_heroIndex < 7.5 ? 1.2 : -1.4);
     float square1 = max(abs(cos(rotA)), abs(sin(rotA))) * r;

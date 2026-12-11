@@ -21,7 +21,7 @@ This report outlines the plan to transform Ludo Dethroned 5-Way from an 8.71 MB 
 
 ## 1. Overview & Core Concept
 
-- **What It Does**: Ludo Dethroned 5-Way is a five-player pentagonal Ludo game playable locally (Pass & Play and Tournament with AI rivals) and online with friends via Socket.IO room codes, featuring live voice/text chat, multi-language AI banter, and full custom rules (unlimited `6+6`, Stack Protection, Split Sacrifice, Lone Token Full-Total entry, Lucky 7, Lucky Wish, Compulsory Capture Penalty, and Gul or Pass).
+- **What It Does**: Ludo Dethroned 5-Way is a five-player pentagonal Ludo game playable locally (Pass & Play and Tournament with AI rivals) and online with friends via Socket.IO room codes, featuring room voice notes/text chat, multi-language AI banter, and full custom rules (unlimited `6+6`, Stack Protection, Split Sacrifice, Lone Token Full-Total entry, Lucky 7, Lucky Wish, Compulsory Capture Penalty, and Gul or Pass).
 - **Target Audience**: Mobile and desktop board-game players joining 5-seat local or remote matches who expect instant page loads, 60fps animations, and cheat-resistant multiplayer turn resolution.
 - **Key Value**: Replacing the 17,083-line monolithic page and CPU Canvas 2D loop with typed, modular components and a GPU-backed PixiJS stage eliminates multi-megabyte cold-start bottlenecks, isolates pure game rules from rendering, prevents host disconnects from stalling online matches, and keeps every 5-Way rule and progression feature intact.
 
@@ -33,14 +33,14 @@ This report outlines the plan to transform Ludo Dethroned 5-Way from an 8.71 MB 
   - **Main Menu & Mode Entry**: Fast cold boot into a balanced title screen featuring Pass & Play, Tournament (`$` entry fee, balances, and win milestones), Play With Friends (online room lobby), How to Play (12-card interactive rules guide), and Settings (language, background surface, audio/TTS mute, music track selector, timer preset).
   - **Local & Tournament Setup**: Configure 5 seats with player names, avatar emojis, AI toggles, Lucky Wish numbers (any pair except `6+6`), and tournament `$1` entry validation.
   - **Online Multiplayer Lobby**: Create a 6-character shareable room code or join via link/code; see live seat occupancy, Ready toggles, Fill Empty Seats with AI Bot control, turn timer duration (`60s` / `90s` / `120s` / `Off`), and Host-only Start Match action.
-  - **Active Match Gameplay**: Top compact progress bar displays rank medals (`🥇`/`🥈`/`🥉` for top 3, player emoji if present for 4th/5th without any numbers), player initial, and progress percentage. Players tap to roll two dice, select individual dice (or combined total for lone track tokens), move glowing pawns, answer compulsory-capture coach warnings or "Gul or Pass?" prompts, send quick emoji reactions or voice notes, and watch real-time turn timers auto-pass cleanly on expiry.
+  - **Active Match Gameplay**: Top compact progress bar displays rank medals (`🥇`/`🥈`/`🥉` for top 3, player emoji if present for 4th/5th without any numbers), player initial, and progress percentage. Players tap to roll two dice, select individual dice (or combined total for lone track tokens), move glowing tokens, answer compulsory-capture coach warnings or "Gul or Pass?" prompts, send quick emoji reactions or voice notes, and watch real-time turn timers auto-pass cleanly on expiry.
   - **Match Conclusion**: Immediate victory banner when all 4 tokens enter a player's coloured home path or centre home, full 1st–5th ranked scoreboard, Tournament payouts/milestones, and server-recorded final results.
 - **Visual Identity & Theme**:
   - *Aesthetic Direction*: Deep royal-slate and midnight tabletop atmosphere preserving the crisp, high-contrast 5-Way pentagonal board identity (`60%` dark slate/textured arena backdrop, `30%` crisp neutral track cells & dark translucent glass overlays, `10%` vibrant per-player accents—Cyan `#00D4FF`, Orange `#FF6700`, Green `#00FF00`, Red `#FF0000`, Lime `#CCFF00`—paired with Warm Gold `#F1C40F` action cues).
   - *Typography & Hierarchy*: Bold rounded display headers paired with crisp geometric UI copy and tabular numerals (`tabular-nums`) for percentages, turn countdowns, dice values, and `$` tournament balances; single-line button labels (`whitespace-nowrap shrink-0`) and unboxed metadata without pill clutter.
   - *Layout & Viewport Rules*: Responsive stage switching cleanly between **Portrait** (top progress/stats bar, centered pentagonal board, dice/hint tray and controls beneath) and **Landscape** (board anchored left/center with dedicated right-hand rail for progress bar, dice HUD, and turn controls). Sticky overlays strictly bounded under 15% of viewport height on mobile.
 - **Interactive Feedback & Motion**:
-  - GPU-accelerated PixiJS tweening for pawn hops, captures returning to base, glowing movable token highlights, and tumbling dice; UI modals and HUD controls respond within 150ms using compositor-only `transform` and `opacity` transitions.
+  - GPU-accelerated PixiJS tweening for token hops, captures returning to base, glowing movable token highlights, and tumbling dice; UI modals and HUD controls respond within 150ms using compositor-only `transform` and `opacity` transitions.
 
 ---
 
@@ -57,7 +57,7 @@ This report outlines the plan to transform Ludo Dethroned 5-Way from an 8.71 MB 
   - *Chosen Approach*: Write the 13 audio files currently embedded in HTML out as lazy-loaded static `.mp3` assets while retaining Web Audio fallback clicks, multi-language Google TTS caching on Express, and Socket.IO voice-note relay.
   - *Why*: Shrinks initial page payload from ~8.7 MB to under 1.5 MB for dramatically faster container cold starts and mobile loading while keeping every sound track and voice feature intact.
 - **Decision 4 — PixiJS WebGL Stage Paired with React HUD & Modals**:
-  - *Chosen Approach*: Let PixiJS own the 60fps board, pentagonal geometry, pawns, dice animation, and floating emoji reactions, while React + Zustand/store state manages menus, setup rows, lobby controls, voice recorder, and rule modals cleanly above the canvas.
+  - *Chosen Approach*: Let PixiJS own the 60fps board, pentagonal geometry, tokens, dice animation, and floating emoji reactions, while React + Zustand/store state manages menus, setup rows, lobby controls, voice recorder, and rule modals cleanly above the canvas.
   - *Why*: Avoids DOM reflow overhead during gameplay animations while keeping accessibility, form controls, localization, and layout styling clean in React and Tailwind CSS.
 
 ---
@@ -81,7 +81,7 @@ This report outlines the plan to transform Ludo Dethroned 5-Way from an 8.71 MB 
 │  ┌──────────────────────┐   shared pure     ┌────────────────────────┐  │
 │  │  PixiJS WebGL Scene  │ ◀───── TS ──────▶ │  Multiplayer Client    │  │
 │  │  • Pentagonal Board  │   5-Way Rules     │  • Socket.IO Transport │  │
-│  │  • Pawns & 3D Dice   │                   │  • Voice/Chat Relay    │  │
+│  │  • Tokens & 3D Dice  │                   │  • Voice/Chat Relay    │  │
 │  │  • Extracted SFX/TTS │                   │  • Reconnect Tokens    │  │
 │  └──────────────────────┘                   └───────────┬────────────┘  │
 └─────────────────────────────────────────────────────────┼───────────────┘
@@ -106,7 +106,7 @@ This report outlines the plan to transform Ludo Dethroned 5-Way from an 8.71 MB 
 ```
 
 - **Data Model & State**:
-  - **Pure Rules & Board Model**: 5 pentagonal arms (`0..4`), each pawn tracked by seat index (`0..4`), pawn slot (`0..3`), status (`home` | `on-path` | `finished`), and logical step position (`-1` base, `0..62` shared track, `63..67` coloured home path, `68` centre home). Tracks turn state (`currentPlayer`, `dice`, `diceUsed`, `extraTurnEarned`, `extraTurnReason`, `lucky7UsedThisTurn`, `pendingGulChoice`, `turnStartCaptures`, `turnCapturedPawn`, `turnDeadline`, `playerStats`).
+  - **Pure Rules & Board Model**: 5 pentagonal arms (`0..4`), each token tracked by seat index (`0..4`), token slot (`0..3`), status (`home` | `on-path` | `finished`), and logical step position (`-1` base, `0..62` shared track, `63..67` coloured home path, `68` centre home). Tracks turn state (`currentPlayer`, `dice`, `diceUsed`, `extraTurnEarned`, `extraTurnReason`, `lucky7UsedThisTurn`, `pendingGulChoice`, `turnStartCaptures`, `turnCapturedPawn`, `turnDeadline`, `playerStats`).
   - **5-Way Custom Rule Engine**:
     - *Unlimited `6+6`*: No three-double-sixes streak forfeit; `6+6` always keeps turn bonus eligibility.
     - *Stack Protection & Split Sacrifice*: Captures require `myCount >= otherCount` on non-safe squares (entry + star squares); splitting a pair on a combined-dice capture returns the orphaned partner token to base.
@@ -115,7 +115,7 @@ This report outlines the plan to transform Ludo Dethroned 5-Way from an 8.71 MB 
     - *Compulsory Capture Penalty*: Checks possible captures across both single and combined dice; awards single-capture forgiveness once a capture occurs that turn, warns novices via Coach Hint during their first 3 matches, and penalizes skipped captures back to base.
   - **Client Progression & Room Persistence**: Local `winStats` (`wins`, `$` tournament `balances`, `milestones`, AI capture `history`) synced through `localStorage` and SDK adapter; multiplayer rooms store seat owners, Ready states, Fill-Bots preference, Lucky Wish pairs, reconnect tokens, and turn-timer presets (`60`/`90`/`120`/`0`) in server memory with match start/finish telemetry flushed asynchronously to Supabase `game4`.
 - **Interactive Component & State Mapping**:
-  - **Dice & Move Selection**: Clicking a die or the roll hint triggers local `rollDice` (Pass & Play / Tournament) or emits a Socket.IO roll request (Online); the server returns dice + Lucky 7 state + legal/combined moves, PixiJS animates the roll, and glowing pawn hitboxes unlock move selection (`single die` or `combined` for lone tokens).
+  - **Dice & Move Selection**: Clicking a die or the roll hint triggers local `rollDice` (Pass & Play / Tournament) or emits a Socket.IO roll request (Online); the server returns dice + Lucky 7 state + legal/combined moves, PixiJS animates the roll, and glowing token hitboxes unlock move selection (`single die` or `combined` for lone tokens).
   - **Gul/Pass & Coach Modals**: Intercepts eligible moves before committing state mutation; on online rooms, the server holds a pending confirmation state until the active player picks Enter or Pass (with timer expiry resolving safely via auto-pass).
   - **Lobby & Ready/Fill-Bots Flow**: Host creates a room, shares link/code, toggles Fill Empty Seats with AI Bots and turn timer preset; Guests join, set name/icon/Lucky Wish, and toggle Ready; Host clicks Start Match to lock seats, upsert `game4.players`, and create `game4.matches`.
   - **Voice Notes & Reactions**: Emoji taps spawn floating PixiJS reactions synced via Socket.IO; the microphone recorder encodes short audio notes and relays playback to room peers without blocking the game loop.

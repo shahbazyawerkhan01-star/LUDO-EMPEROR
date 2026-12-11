@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import {
   completeFallbackAd,
   forfeitFallbackAd,
+  isInterstitialAdsEnabled,
+  isRewardedAdsEnabled,
   subscribeAdOverlay,
   type AdOverlayState,
 } from '../sdk/adService';
@@ -18,7 +20,9 @@ export const AdOverlay: React.FC = () => {
     });
   }, [setAdOverlayOpen]);
 
-  if (!overlay || !overlay.open) return null;
+  if (!overlay || !overlay.open || (!isRewardedAdsEnabled() && !isInterstitialAdsEnabled())) {
+    return null;
+  }
 
   const isRewarded = overlay.kind === 'rewarded';
   const isFinished = overlay.secondsRemaining <= 0;

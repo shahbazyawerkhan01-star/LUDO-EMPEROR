@@ -45,6 +45,20 @@ class MultiplayerClient {
   private token: string | null = null;
   private manualSessionPending = false;
   private didTryAutoReconnect = false;
+  private lastActionErrorMsg = '';
+  private lastActionErrorAt = 0;
+
+  private isSeatBlocked(seatIdx: number): boolean {
+    const st = useGameStore.getState();
+    if (st.blockedWhisperSeats.includes(seatIdx)) return true;
+    const me = st.mySeat;
+    if (typeof me === 'number' && st.roomSeatBlocks) {
+      if (st.roomSeatBlocks[me]?.includes(seatIdx) || st.roomSeatBlocks[seatIdx]?.includes(me)) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   public get myPlayerIndex(): number {
     return useGameStore.getState().mySeat ?? 0;
@@ -60,6 +74,13 @@ class MultiplayerClient {
       } catch {
         this.token = null;
       }
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          this.requestStateSync();
+        }
+      });
     }
   }
 
@@ -99,7 +120,8 @@ class MultiplayerClient {
     });
 
     sock.on('connect', () => {
-      if (this.manualSessionPending || useGameStore.getState().roomCode) return;
+      if (this.manualSessionPending) return;
+      const st = useGameStore.getState();
       let code: string | null = null;
       let tok: string | null = null;
       let seat: string | null = null;
@@ -109,7 +131,14 @@ class MultiplayerClient {
         seat = sessionStorage.getItem(STORAGE_SEAT_KEY);
       } catch {}
 
+      if ((!code || !tok || seat === null) && st.roomCode && this.token && st.mySeat !== null) {
+        code = st.roomCode;
+        tok = this.token;
+        seat = String(st.mySeat);
+      }
+
       if (code && tok && seat !== null) {
+        const wasInRoom = st.roomCode === code;
         sock.emit(
           'ludo:reconnect',
           { roomCode: code, seatIndex: Number(seat), playerToken: tok },
@@ -124,8 +153,17 @@ class MultiplayerClient {
                 roomState: res.roomState,
               });
               voiceCallManager.handleSocketReconnected();
-            } else if (res && res.success === false && !useGameStore.getState().roomCode) {
+              if (wasInRoom) {
+                useGameStore.getState().showToast('🔄 Reconnected & synced with room!');
+              }
+            } else if (res && res.success === false) {
               clearSessionCreds();
+              const cur = useGameStore.getState();
+              if (cur.roomCode === code) {
+                this.token = null;
+                cur.leaveOnlineRoomLocal();
+                cur.showToast('Room session expired or closed.');
+              }
             }
           },
         );
@@ -143,8 +181,9 @@ class MultiplayerClient {
           code: st.roomCode,
           started: true,
           matchEnded: false,
-          fillBots: st.fillBots,
-          secretWhispers: st.secretWhispers,
+          fillBots: typeof payload.fillBots === 'boolean' ? payload.fillBots : st.fillBots,
+          secretWhispers:
+            typeof payload.secretWhispers === 'boolean' ? payload.secretWhispers : st.secretWhispers,
           hostSeatIndex: payload.hostSeatIndex ?? st.hostSeatIndex,
           timerConfig: payload.timerConfig || st.onlineTimerConfig,
           startedAt: payload.startedAt ?? null,
@@ -163,8 +202,9 @@ class MultiplayerClient {
           code: st.roomCode,
           started: true,
           matchEnded: payload.matchState?.winner !== null && payload.matchState?.winner !== undefined,
-          fillBots: st.fillBots,
-          secretWhispers: st.secretWhispers,
+          fillBots: typeof payload.fillBots === 'boolean' ? payload.fillBots : st.fillBots,
+          secretWhispers:
+            typeof payload.secretWhispers === 'boolean' ? payload.secretWhispers : st.secretWhispers,
           hostSeatIndex: payload.hostSeatIndex ?? st.hostSeatIndex,
           timerConfig: payload.timerConfig || st.onlineTimerConfig,
           startedAt: payload.startedAt ?? null,
@@ -187,17 +227,7 @@ class MultiplayerClient {
     });
 
     sock.on('ludo:action_rejected', (payload: { action?: string; error?: string }) => {
-      const st = useGameStore.getState();
-      if (
-        st.activeModal === 'coachSkip' ||
-        st.activeModal === 'penaltySave' ||
-        st.activeModal === 'gulPass'
-      ) {
-        st.setActiveModal(null);
-      }
-      if (payload?.error) {
-        st.showToast(`⏱️ ${payload.error}`);
-      }
+      this.handleActionFailure(payload?.error);
     });
 
     sock.on('ludo:gul_prompt', (payload) => {
@@ -223,7 +253,7 @@ class MultiplayerClient {
 
     sock.on('ludo:chat', (msg) => {
       const st = useGameStore.getState();
-      if (st.prefs.mutedSeats.includes(msg.seatIndex)) return;
+      if (st.prefs.mutedSeats.includes(msg.seatIndex) || this.isSeatBlocked(msg.seatIndex)) return;
       st.appendChatMessage({
         id: `chat_${msg.timestamp}_${msg.seatIndex}`,
         sender: msg.sender,
@@ -237,7 +267,7 @@ class MultiplayerClient {
 
     sock.on('ludo:reaction', (payload: { seatIndex: number; emoji: string }) => {
       const st = useGameStore.getState();
-      if (st.prefs.mutedSeats.includes(payload.seatIndex)) return;
+      if (st.prefs.mutedSeats.includes(payload.seatIndex) || this.isSeatBlocked(payload.seatIndex)) return;
       st.recordLocalReaction(payload.seatIndex, payload.emoji);
       sfx.play('notification', 0.35);
     });
@@ -274,7 +304,7 @@ class MultiplayerClient {
 
     sock.on('ludo:voice', (msg) => {
       const st = useGameStore.getState();
-      if (st.prefs.mutedSeats.includes(msg.seatIndex)) return;
+      if (st.prefs.mutedSeats.includes(msg.seatIndex) || this.isSeatBlocked(msg.seatIndex)) return;
       const audioUrl = binaryPayloadToAudioUrl(msg.audio, msg.mimeType);
       if (!audioUrl) return;
       st.appendChatMessage({
@@ -309,6 +339,7 @@ class MultiplayerClient {
       duration: number;
       timestamp: number;
     }) => {
+      if (this.isSeatBlocked(msg.fromSeat)) return;
       const clipUrl = binaryPayloadToAudioUrl(msg.clip, msg.mimeType);
       if (!clipUrl) return;
       useGameStore.getState().receiveWhisper({
@@ -329,7 +360,13 @@ class MultiplayerClient {
       timestamp: number;
     }) => {
       const st = useGameStore.getState();
-      if (st.secretWhispers || st.prefs.mutedSeats.includes(msg.fromSeat)) return;
+      if (
+        st.secretWhispers ||
+        st.prefs.mutedSeats.includes(msg.fromSeat) ||
+        this.isSeatBlocked(msg.fromSeat)
+      ) {
+        return;
+      }
       const fromClean = msg.senderName.replace(/\s*\(Seat\s*\d+\)/gi, '').trim();
       const targetClean = (msg.targetNames || [])
         .map((n) => n.replace(/\s*\(Seat\s*\d+\)/gi, '').trim())
@@ -410,6 +447,7 @@ class MultiplayerClient {
             hostSeatIndex?: number;
             timerConfig: { enabled: boolean; duration: 60 | 90 | 120 | 0 };
             seats: Record<number, RoomSeatPublic>;
+            seatBlocks?: Record<number, number[]>;
             match: Record<string, unknown> | null;
             actionSeq?: number;
             serverTime?: number;
@@ -572,33 +610,128 @@ class MultiplayerClient {
     });
   }
 
+  private handleActionFailure(error?: string): void {
+    const st = useGameStore.getState();
+    if (
+      st.activeModal === 'coachSkip' ||
+      st.activeModal === 'penaltySave' ||
+      st.activeModal === 'gulPass'
+    ) {
+      st.setActiveModal(null);
+    }
+    if (error) {
+      const now = Date.now();
+      if (error !== this.lastActionErrorMsg || now - this.lastActionErrorAt > 700) {
+        this.lastActionErrorMsg = error;
+        this.lastActionErrorAt = now;
+        st.showToast(`⏱️ ${error}`);
+      }
+    }
+  }
+
+  public requestStateSync(): void {
+    const st = useGameStore.getState();
+    if (!st.isOnline || !st.roomCode || this.manualSessionPending) return;
+    const sock = this.ensureSocket();
+    if (!sock.connected) {
+      sock.connect();
+      return;
+    }
+    sock.emit(
+      'ludo:request_sync',
+      { token: this.token },
+      (res?: { success?: boolean; roomCode?: string; seatIndex?: number; roomState?: any }) => {
+        if (res?.success && res.roomState) {
+          useGameStore.getState().applyServerRoomUpdate({
+            ...res.roomState,
+            forceSync: true,
+          });
+        } else if (res && res.success === false) {
+          sock.disconnect();
+          sock.connect();
+        }
+      },
+    );
+  }
+
   public rollDice(useWish = false): void {
     if (useGameStore.getState().turnAutoPlay) return;
-    this.ensureSocket().emit('ludo:roll_dice', {
-      token: this.token,
-      useWish,
-      clientActionId: makeClientActionId(),
-    });
+    const sock = this.ensureSocket();
+    if (!sock.connected) {
+      sock.connect();
+      useGameStore.getState().showToast('🔄 Reconnecting to room...');
+      return;
+    }
+    sock.emit(
+      'ludo:roll_dice',
+      {
+        token: this.token,
+        useWish,
+        clientActionId: makeClientActionId(),
+      },
+      (res?: { success?: boolean; error?: string }) => {
+        if (res && res.success === false) {
+          this.handleActionFailure(res.error);
+          if (res.error === 'Match is not active') {
+            this.requestStateSync();
+          }
+        }
+      },
+    );
   }
 
   public movePawn(pawnIdx: number, steps: number, dieIndex: number | 'combined'): void {
     if (useGameStore.getState().turnAutoPlay) return;
-    this.ensureSocket().emit('ludo:move_pawn', {
-      token: this.token,
-      pawnIdx,
-      steps,
-      dieIndex,
-      clientActionId: makeClientActionId(),
-    });
+    const sock = this.ensureSocket();
+    if (!sock.connected) {
+      sock.connect();
+      useGameStore.getState().showToast('🔄 Reconnecting to room...');
+      return;
+    }
+    sock.emit(
+      'ludo:move_pawn',
+      {
+        token: this.token,
+        pawnIdx,
+        steps,
+        dieIndex,
+        clientActionId: makeClientActionId(),
+      },
+      (res?: { success?: boolean; error?: string }) => {
+        if (res && res.success === false) {
+          this.handleActionFailure(res.error);
+          if (res.error === 'Match is not active') {
+            this.requestStateSync();
+          }
+        }
+      },
+    );
   }
 
   public submitGulChoice(choice: 'gul' | 'pass'): void {
     if (useGameStore.getState().turnAutoPlay) return;
-    this.ensureSocket().emit('ludo:gul_choice', {
-      token: this.token,
-      choice,
-      clientActionId: makeClientActionId(),
-    });
+    const sock = this.ensureSocket();
+    if (!sock.connected) {
+      sock.connect();
+      useGameStore.getState().showToast('🔄 Reconnecting to room...');
+      return;
+    }
+    sock.emit(
+      'ludo:gul_choice',
+      {
+        token: this.token,
+        choice,
+        clientActionId: makeClientActionId(),
+      },
+      (res?: { success?: boolean; error?: string }) => {
+        if (res && res.success === false) {
+          this.handleActionFailure(res.error);
+          if (res.error === 'Match is not active') {
+            this.requestStateSync();
+          }
+        }
+      },
+    );
   }
 
   public sendChat(text: string): void {
@@ -642,15 +775,55 @@ class MultiplayerClient {
     );
   }
 
+  public blockSeat(
+    targetSeat: number,
+    callback?: (res: { success?: boolean; seatBlocks?: Record<number, number[]>; error?: string }) => void,
+  ): void {
+    this.ensureSocket().emit('ludo:block_seat', { token: this.token, targetSeat }, callback);
+  }
+
+  public unblockSeat(
+    targetSeat: number,
+    callback?: (res: { success?: boolean; seatBlocks?: Record<number, number[]>; error?: string }) => void,
+  ): void {
+    this.ensureSocket().emit('ludo:unblock_seat', { token: this.token, targetSeat }, callback);
+  }
+
+  public reportSeat(
+    targetSeat: number,
+    reason: string,
+    details?: string,
+    callback?: (res: { success?: boolean; error?: string }) => void,
+  ): void {
+    this.ensureSocket().emit(
+      'ludo:report_seat',
+      { token: this.token, targetSeat, reason, details },
+      callback,
+    );
+  }
+
   public disconnectAndReset(): void {
     voiceCallManager.leaveCall({ notifyServer: true, silent: true });
-    if (this.socket) {
-      this.socket.disconnect();
-      this.socket = null;
-    }
+    const sock = this.socket;
+    const tok = this.token;
+    this.socket = null;
     this.token = null;
     clearSessionCreds();
     useGameStore.getState().leaveOnlineRoomLocal();
+    if (sock) {
+      if (sock.connected && tok) {
+        let closed = false;
+        const finishDisconnect = () => {
+          if (closed) return;
+          closed = true;
+          sock.disconnect();
+        };
+        sock.emit('ludo:leave_room', { token: tok }, finishDisconnect);
+        setTimeout(finishDisconnect, 120);
+      } else {
+        sock.disconnect();
+      }
+    }
   }
 }
 

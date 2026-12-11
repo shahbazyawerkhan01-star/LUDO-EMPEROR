@@ -206,16 +206,16 @@ function drawHeroEnergyBackdrop(
     ctx.lineWidth = S * 3.5;
     ctx.stroke();
   } else if (heroId === 'hero_spidey') {
-    ctx.strokeStyle = 'rgba(241, 245, 249, 0.35)';
-    ctx.lineWidth = S * 1.6;
-    for (let i = 0; i < 8; i++) {
-      const a = (i * Math.PI) / 4;
+    ctx.strokeStyle = 'rgba(241, 245, 249, 0.32)';
+    ctx.lineWidth = S * 1.8;
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3;
       ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      ctx.lineTo(cx + Math.cos(a) * S * 125, cy + Math.sin(a) * S * 125);
+      ctx.moveTo(cx + Math.cos(a) * S * 26, cy + Math.sin(a) * S * 26);
+      ctx.lineTo(cx + Math.cos(a) * S * 118, cy + Math.sin(a) * S * 118);
       ctx.stroke();
     }
-    for (const r of [S * 44, S * 74, S * 104]) {
+    for (const r of [S * 52, S * 88]) {
       ctx.beginPath();
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
       ctx.stroke();
@@ -247,7 +247,7 @@ function drawHeroEnergyBackdrop(
 }
 
 /**
- * Full-screen movie-accurate cel-shaded cartoon/comic portraits for all 10 Marvel Heroes.
+ * Full-screen cel-shaded cartoon/comic portraits for all 10 Cosmic Guardians.
  * Rendered crisply on Retina Canvas2D for both Center Home ("Gul") and Match Victory celebrations across seats 0..4.
  */
 export function drawMarvelHeroPortrait(
@@ -283,34 +283,26 @@ export function drawMarvelHeroPortrait(
 
   switch (charId) {
     case 'hero_iron': {
-      // Mk-85 Crimson & Gold Armor Shoulders + Torso
+      // Sky Blazer Crimson & Gold Photon Armor
       fillPoly(ctx, [-64, 72, -52, 18, -24, 6, 24, 6, 52, 18, 64, 72], '#991b1b', ink, 3.2);
-      // Gold titanium shoulder pauldrons & cel highlights
       fillPoly(ctx, [-62, 34, -46, 8, -24, 10, -28, 36], '#facc15', ink, 2.6);
       fillPoly(ctx, [62, 34, 46, 8, 24, 10, 28, 36], '#facc15', ink, 2.6);
-      // Torso armor plates + dark cel shadow band
       fillPoly(ctx, [-26, 20, 26, 20, 34, 68, -34, 68], '#b91c1c', ink, 2.6);
       fillPoly(ctx, [4, 22, 26, 22, 32, 66, 8, 66], '#7f1d1d', ink, 0);
-      // Gold collarbone armor trim
       fillPoly(ctx, [-24, 14, 0, 24, 24, 14, 16, 28, 0, 34, -16, 28], '#eab308', ink, 2.2);
 
-      // Glowing Cyan Mk-85 Nanotech Arc Reactor
+      // Glowing Cyan Photon Chest Core
       fillPoly(ctx, [-13, 33, 13, 33, 8, 52, 0, 58, -8, 52], '#0ea5e9', ink, 2.4);
       fillPoly(ctx, [-8, 36, 8, 36, 5, 48, 0, 52, -5, 48], '#e0f2fe', '#38bdf8', 1.5);
 
-      // Mk-85 Helmet
+      // Aero Helmet + Gold Visor Plate
       fillEllipse(ctx, 0, -26, 28, 34, '#b91c1c', ink, 3.2);
-      // Sculpted Gold Faceplate
       fillPoly(ctx, [-20, -44, -6, -34, 6, -34, 20, -44, 22, -16, 12, 4, -12, 4, -22, -16], '#facc15', ink, 2.6);
-      // Cel-shaded jaw gold shadow
       fillPoly(ctx, [6, -34, 20, -44, 22, -16, 12, 4, 2, 4], '#ca8a04', ink, 0);
-      // Glowing cyan angled eyes
       fillPoly(ctx, [-16, -24, -4, -20, -5, -15, -16, -18], '#e0f2fe', ink, 1.8);
       fillPoly(ctx, [16, -24, 4, -20, 5, -15, 16, -18], '#e0f2fe', ink, 1.8);
-      // Forehead crest line
       fillPoly(ctx, [-8, -56, 8, -56, 5, -42, -5, -42], '#fef08a', ink, 1.8);
 
-      // Twin Repulsor Palms blasting forward
       for (const side of [-1, 1]) {
         const hx = side * 58;
         const hy = 22;
@@ -322,42 +314,37 @@ export function drawMarvelHeroPortrait(
     }
 
     case 'hero_cap': {
-      // Endgame Navy Scale-Mail Chest & Shoulders
+      // Aegis Knight Armored Tunic & Shield
       fillPoly(ctx, [-62, 74, -50, 16, 0, 6, 50, 16, 62, 74], '#1e3a8a', ink, 3.2);
-      // Crimson & silver tactical abdomen stripes
       for (const sx of [-18, 0, 18]) {
         fillPoly(ctx, [sx - 6, 46, sx + 6, 46, sx + 6, 72, sx - 6, 72], sx === 0 ? '#dc2626' : '#e2e8f0', ink, 1.8);
       }
-      // Leather shoulder harness straps
       fillPoly(ctx, [-38, 12, -26, 10, -20, 48, -32, 48], '#78350f', ink, 2);
       fillPoly(ctx, [38, 12, 26, 10, 20, 48, 32, 48], '#78350f', ink, 2);
-      // Silver Avengers Chest Star
+      // Silver Aegis Chest Star
       drawInkStar(ctx, 0, 30, 13, 5.5, 5, '#e2e8f0', ink, 2.2);
 
-      // Head + Cowl Helmet + Jawline
+      // Head + Guard Helmet + Jawline
       fillEllipse(ctx, 0, -26, 26, 32, '#1d4ed8', ink, 3);
       fillPoly(ctx, [-18, -16, 18, -16, 14, 4, 0, 10, -14, 4], '#fed7aa', ink, 2.4);
-      // Brow bridge + mask cheek cutouts + chin strap
       fillPoly(ctx, [-20, -18, 20, -18, 18, -28, -18, -28], '#1e3a8a', ink, 2.2);
       fillPoly(ctx, [-5, -18, 5, -18, 4, -8, -4, -8], '#1e3a8a', ink, 1.5);
-      // Expressive eyes
       fillCircle(ctx, -9, -22, 3.5, '#ffffff', ink, 1.4);
       fillCircle(ctx, 9, -22, 3.5, '#ffffff', ink, 1.4);
       fillCircle(ctx, -9, -22, 1.5, '#1e3a8a', ink, 0);
       fillCircle(ctx, 9, -22, 1.5, '#1e3a8a', ink, 0);
-      // Determined grin & brown beard/stubble hint
       ctx.beginPath();
       ctx.moveTo(-8, -4);
       ctx.lineTo(8, -4);
       ctx.strokeStyle = ink;
       ctx.lineWidth = 2.2;
       ctx.stroke();
-      // Silver 'A' + helmet wings
-      fillPoly(ctx, [-6, -40, 0, -54, 6, -40, 3, -40, 0, -46, -3, -40], '#f8fafc', ink, 1.6);
+      // Silver 4-point Guardian Crest + helmet plumes
+      drawInkStar(ctx, 0, -45, 7, 2.8, 4, '#f8fafc', ink, 1.5);
       fillPoly(ctx, [-26, -30, -34, -42, -23, -38], '#e2e8f0', ink, 1.6);
       fillPoly(ctx, [26, -30, 34, -42, 23, -38], '#e2e8f0', ink, 1.6);
 
-      // Iconic Vibranium Concentric Star Shield raised on left
+      // Concentric Alloy Shield raised on left
       const shX = -46;
       const shY = 30;
       fillCircle(ctx, shX, shY, 38, '#dc2626', ink, 3);
@@ -369,33 +356,26 @@ export function drawMarvelHeroPortrait(
     }
 
     case 'hero_thor': {
-      // Sweeping Crimson Cape
+      // Storm Titan Cape & Dark Steel Armor
       fillPoly(ctx, [-68, 76, -54, 8, 54, 8, 68, 76], '#991b1b', ink, 3);
-      // Asgardian Dark Steel Armor
       fillPoly(ctx, [-52, 74, -44, 14, 0, 6, 44, 14, 52, 74], '#1e293b', ink, 3);
-      // 6 Storm-charged Glowing Discs on Armor
       for (const [dx, dy] of [[-18, 24], [18, 24], [-15, 42], [15, 42], [-12, 60], [12, 60]]) {
         fillCircle(ctx, dx, dy, 6.5, '#94a3b8', ink, 2);
         fillCircle(ctx, dx, dy, 3.6, '#e0f2fe', '#38bdf8', 1.4);
       }
-      // Golden flowing locks & beard
       fillPoly(ctx, [-34, -22, -26, -58, 0, -64, 26, -58, 34, -22, 30, 6, -30, 6], '#d97706', ink, 2.8);
       fillEllipse(ctx, 0, -24, 24, 30, '#fed7aa', ink, 2.6);
-      // Blonde hair bangs
       fillPoly(ctx, [-24, -36, -12, -56, 8, -58, 24, -38, 12, -44, -8, -44], '#fbbf24', ink, 2.2);
-      // Warrior beard
       fillPoly(ctx, [-20, -14, -12, 8, 0, 12, 12, 8, 20, -14, 10, -8, -10, -8], '#b45309', ink, 2);
-      // Storm-charged cyan eyes
       fillCircle(ctx, -9, -25, 4, '#67e8f9', ink, 1.6);
       fillCircle(ctx, 9, -25, 4, '#67e8f9', ink, 1.6);
       fillCircle(ctx, -9, -25, 1.8, '#ffffff', ink, 0);
       fillCircle(ctx, 9, -25, 1.8, '#ffffff', ink, 0);
 
-      // Mjolnir Hammer raised aloft on right
+      // Storm Hammer raised aloft on right
       fillPoly(ctx, [46, 32, 54, 32, 54, -12, 46, -12], '#78350f', ink, 2.4);
       fillPoly(ctx, [26, -42, 74, -42, 78, -28, 74, -12, 26, -12, 22, -28], '#cbd5e1', ink, 3);
       fillPoly(ctx, [30, -38, 70, -38, 70, -26, 30, -26], '#e2e8f0', ink, 0);
-      // Storm lightning around Mjolnir
       ctx.beginPath();
       ctx.moveTo(22, -30);
       ctx.lineTo(12, -16);
@@ -407,77 +387,57 @@ export function drawMarvelHeroPortrait(
     }
 
     case 'hero_hulk': {
-      // Colossal Gamma Hulk Traps & Chest
+      // Jade Colossus Traps & Chest
       fillPoly(ctx, [-74, 74, -64, 8, -32, -12, 32, -12, 64, 8, 74, 74], '#16a34a', ink, 3.4);
-      // Cel-shaded emerald muscle definition
       fillPoly(ctx, [-42, 24, -4, 24, -8, 48, -38, 44], '#22c55e', ink, 2.2);
       fillPoly(ctx, [42, 24, 4, 24, 8, 48, 38, 44], '#22c55e', ink, 2.2);
-      // Shredded purple Hulk pants band
       fillPoly(ctx, [-50, 62, -20, 68, 0, 62, 22, 69, 50, 62, 56, 78, -56, 78], '#7e22ce', ink, 2.8);
 
-      // Wild dark green hair & Heavy brow jaw
       fillPoly(ctx, [-26, -48, -16, -64, -4, -56, 8, -66, 20, -56, 28, -46, 22, -34, -22, -34], '#052e16', ink, 2.8);
       fillEllipse(ctx, 0, -24, 28, 32, '#22c55e', ink, 3.2);
-      // Heavy brow ridge shadow
       fillPoly(ctx, [-20, -34, 0, -28, 20, -34, 16, -25, -16, -25], '#14532d', ink, 2);
-      // Glowing Gamma Eyes
       fillCircle(ctx, -10, -26, 4.2, '#bbf7d0', ink, 1.6);
       fillCircle(ctx, 10, -26, 4.2, '#bbf7d0', ink, 1.6);
       fillCircle(ctx, -10, -26, 1.8, '#22c55e', ink, 0);
       fillCircle(ctx, 10, -26, 1.8, '#22c55e', ink, 0);
-      // Roaring Hulk mouth & clenched teeth
       fillPoly(ctx, [-16, -8, 16, -8, 14, 4, -14, 4], '#052e16', ink, 2.2);
       fillPoly(ctx, [-13, -6, 13, -6, 12, -1, -12, -1], '#f8fafc', ink, 1.2);
       fillPoly(ctx, [-11, 0, 11, 0, 10, 3, -10, 3], '#e2e8f0', ink, 1.2);
 
-      // Twin colossal smashing fists
       fillEllipse(ctx, -58, 36, 20, 18, '#16a34a', ink, 3.2);
       fillEllipse(ctx, 58, 36, 20, 18, '#16a34a', ink, 3.2);
       break;
     }
 
     case 'hero_spidey': {
-      // Scarlet & Royal Blue Iron-Spider Suit
+      // Neon Acrobat Crimson & Cobalt Suit
       fillPoly(ctx, [-58, 74, -48, 16, 0, 6, 48, 16, 58, 74], '#1d4ed8', ink, 3.2);
       fillPoly(ctx, [-26, 10, 26, 10, 18, 68, -18, 68], '#dc2626', ink, 2.6);
-      // Golden Iron-Spider Chest Emblem
-      fillPoly(ctx, [0, 22, -12, 34, 0, 48, 12, 34], '#facc15', ink, 2);
-      ctx.strokeStyle = '#facc15';
-      ctx.lineWidth = 2.4;
-      for (const dy of [-10, 0, 10]) {
-        ctx.beginPath();
-        ctx.moveTo(-8, 34 + dy * 0.4);
-        ctx.lineTo(-22, 26 + dy);
-        ctx.moveTo(8, 34 + dy * 0.4);
-        ctx.lineTo(22, 26 + dy);
-        ctx.stroke();
-      }
+      // Golden Diamond Acrobat Chest Crest
+      fillPoly(ctx, [0, 20, -14, 34, 0, 50, 14, 34], '#facc15', ink, 2);
+      fillPoly(ctx, [0, 27, -7, 34, 0, 42, 7, 34], '#fef08a', ink, 1.2);
 
-      // Masked Crimson Head with Comic Web Grid
+      // Masked Crimson Helmet with Geometric Tech Piping
       fillEllipse(ctx, 0, -26, 25, 31, '#dc2626', ink, 3.2);
-      ctx.strokeStyle = 'rgba(15, 23, 42, 0.72)';
-      ctx.lineWidth = 1.4;
-      for (const dx of [-14, 0, 14]) {
-        ctx.beginPath();
-        ctx.moveTo(0, -22);
-        ctx.lineTo(dx * 1.4, -54);
-        ctx.moveTo(0, -22);
-        ctx.lineTo(dx * 1.3, 2);
-        ctx.stroke();
-      }
-      // Iconic black-outlined white expressive Spidey eyes
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.5)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(0, -54);
+      ctx.lineTo(0, -34);
+      ctx.stroke();
+      // Expressive white optic visor lenses
       fillPoly(ctx, [-20, -34, -4, -24, -7, -14, -20, -20], '#090d16', ink, 2);
       fillPoly(ctx, [-17, -30, -7, -23, -9, -17, -17, -21], '#ffffff', ink, 0);
       fillPoly(ctx, [20, -34, 4, -24, 7, -14, 20, -20], '#090d16', ink, 2);
       fillPoly(ctx, [17, -30, 7, -23, 9, -17, 17, -21], '#ffffff', ink, 0);
 
-      // Web-shooter "thwip" hands firing white silk strands
+      // Grapple gauntlets launching glowing energy tethers
       for (const side of [-1, 1]) {
         fillCircle(ctx, side * 48, 30, 11, '#dc2626', ink, 2.6);
         ctx.beginPath();
         ctx.moveTo(side * 48, 30);
         ctx.lineTo(side * 105, -24);
-        ctx.strokeStyle = '#f8fafc';
+        ctx.strokeStyle = '#e0f2fe';
         ctx.lineWidth = 2.6;
         ctx.stroke();
       }
@@ -485,9 +445,8 @@ export function drawMarvelHeroPortrait(
     }
 
     case 'hero_panther': {
-      // Matte Black Vibranium Stealth Suit
+      // Night Jaguar Stealth Suit
       fillPoly(ctx, [-60, 74, -48, 16, 0, 6, 48, 16, 58, 74], '#0f172a', ink, 3.2);
-      // Glowing Violet Vibranium Energy Veins + Silver Claw Necklace
       ctx.strokeStyle = '#c084fc';
       ctx.lineWidth = 2.4;
       ctx.beginPath();
@@ -503,17 +462,15 @@ export function drawMarvelHeroPortrait(
         fillPoly(ctx, [cxTooth - 2.5, 12, cxTooth + 2.5, 12, cxTooth, 24], '#e2e8f0', ink, 1.5);
       }
 
-      // Panther Ears + Geometric Vibranium Mask
+      // Jaguar Ears + Geometric Kinetic Mask
       fillPoly(ctx, [-24, -42, -26, -64, -10, -48], '#0f172a', ink, 2.8);
       fillPoly(ctx, [24, -42, 26, -64, 10, -48], '#0f172a', ink, 2.8);
       fillEllipse(ctx, 0, -26, 25, 31, '#111827', ink, 3.2);
-      // Silver cat brow/nose accents
       fillPoly(ctx, [-18, -36, 0, -28, 18, -36, 12, -28, 0, -20, -12, -28], '#475569', ink, 1.8);
-      // Glowing White/Purple Panther Eye Slits
       fillPoly(ctx, [-17, -28, -5, -24, -7, -19, -16, -22], '#e9d5ff', ink, 1.6);
       fillPoly(ctx, [17, -28, 5, -24, 7, -19, 16, -22], '#e9d5ff', ink, 1.6);
 
-      // Crossed Vibranium Claws
+      // Crossed Kinetic Claws
       for (const side of [-1, 1]) {
         fillCircle(ctx, side * 34, 46, 11, '#0f172a', '#c084fc', 2.4);
         for (let c = -1; c <= 1; c++) {
@@ -529,18 +486,14 @@ export function drawMarvelHeroPortrait(
     }
 
     case 'hero_widow': {
-      // Tactical Charcoal Spy Suit & Red Hourglass Belt
+      // Crimson Agent Charcoal Suit & Ruby Diamond Belt
       fillPoly(ctx, [-54, 74, -44, 16, 0, 8, 44, 16, 54, 74], '#1e293b', ink, 3.2);
       fillPoly(ctx, [-22, 60, 22, 60, 22, 70, -22, 70], '#475569', ink, 2);
-      // Crimson Hourglass Widow Emblem
-      fillPoly(ctx, [-8, 57, 8, 57, 0, 65, 8, 73, -8, 73, 0, 65], '#ef4444', ink, 1.6);
+      fillPoly(ctx, [0, 56, 8, 65, 0, 74, -8, 65], '#ef4444', ink, 1.6);
 
-      // Flowing Auburn Hair + Portrait Face
       fillEllipse(ctx, 0, -26, 30, 34, '#b91c1c', ink, 2.8);
       fillEllipse(ctx, 0, -22, 21, 27, '#fed7aa', ink, 2.6);
-      // Side swept copper-auburn bangs
       fillPoly(ctx, [-24, -36, -6, -54, 22, -46, 24, -22, 10, -38, -14, -34], '#dc2626', ink, 2.2);
-      // Eyes & determined smile
       fillCircle(ctx, -8, -22, 3.5, '#0f172a', ink, 0);
       fillCircle(ctx, 8, -22, 3.5, '#0f172a', ink, 0);
       fillCircle(ctx, -9, -23, 1.2, '#ffffff', ink, 0);
@@ -567,16 +520,15 @@ export function drawMarvelHeroPortrait(
     }
 
     case 'hero_strange': {
-      // High-Collared Crimson Cloak of Levitation
+      // Astral Sage High-Collared Crimson Cloak
       fillPoly(ctx, [-68, 76, -52, 8, -34, -24, -18, 8, 18, 8, 34, -24, 52, 8, 68, 76], '#b91c1c', ink, 3.2);
-      // Navy Sanctum Tunic & Gold Sash
+      // Navy Astral Tunic & Gold Sash
       fillPoly(ctx, [-30, 14, 30, 14, 36, 74, -36, 74], '#1e3a8a', ink, 2.8);
       fillPoly(ctx, [-30, 14, -10, 48, 0, 48, 30, 14, 22, 14, 0, 38, -22, 14], '#fbbf24', ink, 2);
-      // Eye of Agamotto Amulet glowing emerald
+      // Emerald Sage Compass Amulet
       fillEllipse(ctx, 0, 32, 9, 6.5, '#facc15', ink, 2);
       fillCircle(ctx, 0, 32, 3.5, '#4ade80', '#166534', 1.2);
 
-      // Dark Hair with Silver Temples + Face + Precision Goatee
       fillEllipse(ctx, 0, -26, 24, 30, '#0f172a', ink, 2.6);
       fillEllipse(ctx, -21, -28, 5, 10, '#cbd5e1', ink, 1.4);
       fillEllipse(ctx, 21, -28, 5, 10, '#cbd5e1', ink, 1.4);
@@ -585,7 +537,7 @@ export function drawMarvelHeroPortrait(
       fillCircle(ctx, -8, -24, 3.2, '#0f172a', ink, 0);
       fillCircle(ctx, 8, -24, 3.2, '#0f172a', ink, 0);
 
-      // Dual Spinning Eldritch Spell Mandalas at hands
+      // Dual Spinning Rune Spell Mandalas at hands
       for (const side of [-1, 1]) {
         const mx = side * 52;
         const my = 26;
@@ -606,15 +558,13 @@ export function drawMarvelHeroPortrait(
     }
 
     case 'hero_scarlet': {
-      // Flowing Crimson Coat & Corset Armor
+      // Starlight Mystic Crimson Coat & Tunic
       fillPoly(ctx, [-62, 74, -48, 16, 0, 8, 48, 16, 62, 74], '#991b1b', ink, 3.2);
       fillPoly(ctx, [-26, 16, 26, 16, 20, 72, -20, 72], '#dc2626', ink, 2.6);
-      // Auburn flowing waves
       fillEllipse(ctx, 0, -24, 32, 36, '#7c2d12', ink, 2.8);
       fillEllipse(ctx, 0, -20, 20, 26, '#fed7aa', ink, 2.6);
-      // Iconic Scarlet Witch Tiara Crown
-      fillPoly(ctx, [-22, -32, -16, -54, -6, -42, 0, -58, 6, -42, 16, -54, 22, -32, 10, -36, 0, -32, -10, -36], '#dc2626', ink, 2.6);
-      // Glowing Chaos Crimson Eyes
+      // Original Starlight Diadem Crown
+      fillPoly(ctx, [-20, -32, -12, -48, 0, -60, 12, -48, 20, -32, 8, -36, 0, -33, -8, -36], '#f43f5e', ink, 2.6);
       fillCircle(ctx, -8, -22, 3.8, '#f43f5e', ink, 1.4);
       fillCircle(ctx, 8, -22, 3.8, '#f43f5e', ink, 1.4);
       fillCircle(ctx, -8, -22, 1.5, '#ffe4e6', ink, 0);
@@ -626,7 +576,7 @@ export function drawMarvelHeroPortrait(
       ctx.lineWidth = 2.2;
       ctx.stroke();
 
-      // Twin Chaos Magic Crimson Energy Orbs
+      // Twin Starlight Crimson Energy Orbs
       for (const side of [-1, 1]) {
         const ox = side * 52;
         const oy = 24;
@@ -638,27 +588,24 @@ export function drawMarvelHeroPortrait(
     }
 
     case 'hero_wolverine': {
-      // Classic Yellow & Midnight-Blue X-Suit
+      // Cyber Fang Amber & Midnight-Blue Striker Suit
       fillPoly(ctx, [-62, 74, -50, 16, 0, 6, 50, 16, 62, 74], '#facc15', ink, 3.2);
-      // Navy torso tiger stripes + red X belt buckle
       fillPoly(ctx, [-36, 28, -16, 36, -34, 44], '#1e3a8a', ink, 1.8);
       fillPoly(ctx, [36, 28, 16, 36, 34, 44], '#1e3a8a', ink, 1.8);
       fillPoly(ctx, [-50, 16, -28, 10, -24, 34, -48, 34], '#1e3a8a', ink, 2.4);
       fillPoly(ctx, [50, 16, 28, 10, 24, 34, 48, 34], '#1e3a8a', ink, 2.4);
       fillCircle(ctx, 0, 64, 10, '#dc2626', ink, 2.2);
 
-      // Iconic Yellow Mask with Flared Black Wing Ears
+      // Amber Mask with Flared Dark Wing Fins
       fillEllipse(ctx, 0, -26, 25, 30, '#facc15', ink, 3.2);
       fillPoly(ctx, [-24, -34, -42, -62, -16, -46, -6, -24, -22, -14], '#0f172a', ink, 2.6);
       fillPoly(ctx, [24, -34, 42, -62, 16, -46, 6, -24, 22, -14], '#0f172a', ink, 2.6);
-      // Exposed snarling lower jaw
       fillPoly(ctx, [-16, -16, 16, -16, 13, 4, 0, 8, -13, 4], '#fed7aa', ink, 2.2);
       fillPoly(ctx, [-10, -6, 10, -6, 9, 0, -9, 0], '#ffffff', ink, 1.6);
-      // Pure white comic eyes inside mask wings
       fillPoly(ctx, [-19, -29, -7, -23, -9, -18, -19, -22], '#ffffff', ink, 1.6);
       fillPoly(ctx, [19, -29, 7, -23, 9, -18, 19, -22], '#ffffff', ink, 1.6);
 
-      // Six gleaming Adamantium Claws crossed across chest
+      // Six gleaming Alloy Claws crossed across chest
       for (const side of [-1, 1]) {
         const fx = side * 38;
         const fy = 44;

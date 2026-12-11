@@ -64,6 +64,12 @@ export const TutorialModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
 
   const titleText = card.titleKey ? translate(language, card.titleKey) : card.title;
   const descText = card.descKey ? translate(language, card.descKey) : card.desc;
+  const resolvedBullets = card.bullets
+    ? card.bullets.map((line, idx) => {
+        const key = card.bulletKeys?.[idx];
+        return key ? translate(language, key) : line;
+      })
+    : undefined;
 
   return (
     <div
@@ -157,9 +163,9 @@ export const TutorialModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
 
         <p className="mt-2 text-sm leading-relaxed text-[#f8fafc]/90">{descText}</p>
 
-        {card.bullets && card.bullets.length > 0 && (
+        {resolvedBullets && resolvedBullets.length > 0 && (
           <ul className="mt-3 space-y-1.5 rounded-xl border border-[#0297DE]/28 bg-[#02070A]/75 p-3 text-left text-xs leading-relaxed text-[#f8fafc]/90 sm:text-[13px]">
-            {card.bullets.map((line, idx) => (
+            {resolvedBullets.map((line, idx) => (
               <li key={idx} className="flex items-start gap-2">
                 <span className="mt-0.5 shrink-0 font-bold" style={{ color: card.accent }}>
                   •
@@ -171,7 +177,7 @@ export const TutorialModal: React.FC<{ onClose: () => void }> = ({ onClose }) =>
         )}
       </div>
 
-      {/* Slider Controls + 17 Clickable Dots */}
+      {/* Slider Controls + Clickable Slide Dots */}
       <div className="flex items-center justify-between gap-2">
         <button
           type="button"

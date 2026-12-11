@@ -24,31 +24,31 @@ export interface MarvelHeroMeta {
 export const MARVEL_HERO_TOKENS: MarvelHeroMeta[] = [
   {
     id: 'hero_iron',
-    label: 'Iron Man',
+    label: 'Sky Blazer',
     emoji: '🦾',
-    poseSummary: 'Arc-reactor armor, thruster jet flight & double repulsor blast',
-    soundSummary: 'Armored servo lock + twin plasma repulsor jet',
+    poseSummary: 'Photon-core armor, thruster jet flight & twin plasma emitters',
+    soundSummary: 'Armored servo lock + twin photon thruster jet',
     accentHex: 0x38bdf8,
   },
   {
     id: 'hero_cap',
-    label: 'Captain America',
+    label: 'Aegis Knight',
     emoji: '🛡️',
-    poseSummary: 'Star-spangled tactical march, vibranium shield slam & salute',
-    soundSummary: 'Heroic march + ringing vibranium shield impact',
+    poseSummary: 'Star-crest tactical march, alloy shield slam & salute',
+    soundSummary: 'Heroic march + ringing alloy shield impact',
     accentHex: 0x3b82f6,
   },
   {
     id: 'hero_thor',
-    label: 'Thor',
+    label: 'Storm Titan',
     emoji: '⚡',
-    poseSummary: 'Asgardian cape, Mjolnir thunder flight & lightning sky strike',
-    soundSummary: 'Mjolnir hammer whoosh + crackling thunderclap',
+    poseSummary: 'Zephyr cape, sky-hammer flight & lightning sky strike',
+    soundSummary: 'Storm hammer whoosh + crackling thunderclap',
     accentHex: 0x67e8f9,
   },
   {
     id: 'hero_hulk',
-    label: 'Hulk',
+    label: 'Jade Colossus',
     emoji: '💚',
     poseSummary: 'Colossal emerald leap, twin-fist seismic ground smash',
     soundSummary: 'Seismic leap roar + earth-shaking smash thud',
@@ -56,53 +56,55 @@ export const MARVEL_HERO_TOKENS: MarvelHeroMeta[] = [
   },
   {
     id: 'hero_spidey',
-    label: 'Spider-Man',
-    emoji: '🕸️',
-    poseSummary: 'Acrobatic web-vault jump, mid-air flip & silk web shooter',
-    soundSummary: 'Crisp thwip web-line + agile acrobatic vault',
+    label: 'Neon Acrobat',
+    emoji: '🌠',
+    poseSummary: 'Acrobatic tether-vault jump, mid-air flip & energy grapple',
+    soundSummary: 'Crisp tether snap + agile acrobatic vault',
     accentHex: 0xef4444,
   },
   {
     id: 'hero_panther',
-    label: 'Black Panther',
+    label: 'Night Jaguar',
     emoji: '🐾',
-    poseSummary: 'Vibranium stealth dash, kinetic violet claws & feline pounce',
-    soundSummary: 'Vibranium kinetic hum + razor claw slash',
+    poseSummary: 'Shadow stealth dash, kinetic violet claws & feline pounce',
+    soundSummary: 'Kinetic energy hum + razor claw slash',
     accentHex: 0xa855f7,
   },
   {
     id: 'hero_widow',
-    label: 'Black Widow',
-    emoji: '🕷️',
-    poseSummary: 'Stealth tactical stride, dual cyan Widow Bite electro-strike',
-    soundSummary: 'Sleek stealth stride + high-voltage electro sting',
+    label: 'Crimson Agent',
+    emoji: '⚡',
+    poseSummary: 'Stealth tactical stride, dual cyan electro-baton strike',
+    soundSummary: 'Sleek stealth stride + high-voltage baton spark',
     accentHex: 0x22d3ee,
   },
   {
     id: 'hero_strange',
-    label: 'Doctor Strange',
+    label: 'Astral Sage',
     emoji: '🔮',
-    poseSummary: 'Floating Cloak of Levitation, spinning golden Eldritch mandalas',
+    poseSummary: 'Floating Astral Cloak, spinning golden rune mandalas',
     soundSummary: 'Crystalline mandala chime + mystic portal hover',
     accentHex: 0xf59e0b,
   },
   {
     id: 'hero_scarlet',
-    label: 'Scarlet Witch',
+    label: 'Starlight Mystic',
     emoji: '✨',
-    poseSummary: 'Scarlet tiara hover, orbiting Chaos Magic hex spheres',
-    soundSummary: 'Resonant chaos-magic pulse + levitation shimmer',
+    poseSummary: 'Starlight diadem hover, orbiting crimson hex spheres',
+    soundSummary: 'Resonant starlight pulse + levitation shimmer',
     accentHex: 0xf43f5e,
   },
   {
     id: 'hero_wolverine',
-    label: 'Wolverine',
+    label: 'Cyber Fang',
     emoji: '⚔️',
-    poseSummary: 'Feral berserker lunge & twin triple adamantium claw slashes',
-    soundSummary: 'Metallic SNIKT blade lock + ferocious claw slash',
+    poseSummary: 'Feral berserker lunge & twin triple alloy blade slashes',
+    soundSummary: 'Metallic blade lock + ferocious claw slash',
     accentHex: 0xfacc15,
   },
 ];
+
+export const COSMIC_GUARDIAN_TOKENS = MARVEL_HERO_TOKENS;
 
 export const MARVEL_MIX_BY_SEAT: readonly MarvelHeroArchetypeId[] = [
   'hero_iron',
@@ -294,7 +296,7 @@ export function drawMarvelHeroToken(p: MarvelHeroDrawContext): void {
   const isLeap = charId === 'hero_hulk';
   const moveT = Math.max(0, Math.min(1, moveProgress > 0 ? moveProgress : stepFraction));
 
-  // Movie-accurate elevation: zero generic idle bouncing on tiles!
+  // Guardian movement elevation: smooth idle & signature locomotion
   let liftY = 0;
   if (isFlyer) {
     if (isMoving) {
@@ -307,10 +309,10 @@ export function drawMarvelHeroToken(p: MarvelHeroDrawContext): void {
       liftY = 3.2 + Math.sin(nowMs * 0.0045 + seatIdx + pawnIdx) * 1.4;
     }
   } else if (isSwing && isMoving) {
-    // High-arc pendulum web-swing lift synced with overhead web anchor
+    // High-arc pendulum tether-swing lift synced with overhead anchor
     liftY = flightLift > 0 ? flightLift : Math.sin(moveT * Math.PI) * 28;
   } else if (isLeap && isMoving) {
-    // Single heavy ballistic Gamma Leap across the entire move
+    // Single heavy ballistic Jade Leap across the entire move
     liftY = flightLift > 0 ? flightLift : Math.sin(moveT * Math.PI) * 30;
   } else if (celebrating) {
     liftY = celWave * (isLeap ? 18 : 11);
@@ -342,7 +344,7 @@ export function drawMarvelHeroToken(p: MarvelHeroDrawContext): void {
         break;
       case 'hero_spidey':
         if (isMoving) {
-          // Pendulum swing tilt + mid-air Spider-flip peak
+          // Pendulum swing tilt + mid-air acrobatic flip peak
           flipTilt =
             moveT > 0.3 && moveT < 0.78
               ? effFacing * ((moveT - 0.3) / 0.48) * Math.PI * 2
@@ -427,7 +429,7 @@ export function drawMarvelHeroToken(p: MarvelHeroDrawContext): void {
       gfx.moveTo(z1.x, z1.y).lineTo(z2.x, z2.y).lineTo(z3.x, z3.y)
         .stroke({ width: 2.2, color: 0x67e8f9, alpha: 0.85, cap: 'round', join: 'round' });
     } else if (charId === 'hero_hulk') {
-      // Launch/landing seismic ground impact rings during Gamma Leap
+      // Launch/landing seismic ground impact rings during Colossus Leap
       const impactPhase = moveT < 0.25 ? moveT / 0.25 : moveT > 0.72 ? (moveT - 0.72) / 0.28 : 0;
       if (impactPhase > 0 || celebrating) {
         const ringProg = celebrating ? celebrateProgress : impactPhase;
@@ -440,7 +442,7 @@ export function drawMarvelHeroToken(p: MarvelHeroDrawContext): void {
         });
       }
     } else if (charId === 'hero_spidey') {
-      // Taut overhead pendulum silk web-line anchored high above Spidey's swing arc
+      // Taut overhead pendulum energy tether anchored above swing arc
       const webStart = mapPt(4, 2, -28);
       const swingLagFwd = (0.5 - moveT) * 26;
       const webAnchorX = webStart.x + ux * (18 + swingLagFwd);
@@ -459,7 +461,7 @@ export function drawMarvelHeroToken(p: MarvelHeroDrawContext): void {
     }
   }
 
-  // Flowing Cape for Thor / Doctor Strange / Scarlet Witch (drawn behind torso when looking forward)
+  // Flowing Cape for Storm Titan / Astral Sage / Starlight Mystic (drawn behind torso when looking forward)
   const facingAway = uy < -0.35;
   if (pal.cape && !facingAway) {
     const capeWave = isMoving || celebrating ? Math.sin(craftPhase * 1.4) * 3.5 : Math.sin(nowMs * 0.004) * 1.2;
@@ -472,7 +474,7 @@ export function drawMarvelHeroToken(p: MarvelHeroDrawContext): void {
       .stroke({ width: 1.4, color: 0x090d16, join: 'round' });
   }
 
-  // Hulk has extra bulky muscular proportions
+  // Jade Colossus has extra bulky muscular proportions
   const isHulk = charId === 'hero_hulk';
   const scaleW = isHulk ? 1.32 : isGirl ? 0.88 : 1.04;
   const shoulderHalf = (isHulk ? 10.2 : 7.6) * (isGirl ? 0.86 : 1);
@@ -739,11 +741,11 @@ export function drawMarvelHeroToken(p: MarvelHeroDrawContext): void {
       gfx.circle(headCenter.x + eyeShiftX - sepX, headCenter.y - 0.6 + eyeShiftY * 0.4, 1.0).fill(0x38bdf8);
       gfx.circle(headCenter.x + eyeShiftX + sepX, headCenter.y - 0.6 + eyeShiftY * 0.4, 1.0).fill(0x38bdf8);
     } else if (charId === 'hero_spidey') {
-      // Crisp expressive angled white Spider-eyes
+      // Crisp angled visor-lenses for Neon Acrobat
       gfx.ellipse(headCenter.x + eyeShiftX - sepX * 1.15, headCenter.y - 0.5 + eyeShiftY * 0.4, 2.0, 1.25).fill(0xffffff).stroke({ width: 0.9, color: 0x090d16 });
       gfx.ellipse(headCenter.x + eyeShiftX + sepX * 1.15, headCenter.y - 0.5 + eyeShiftY * 0.4, 2.0, 1.25).fill(0xffffff).stroke({ width: 0.9, color: 0x090d16 });
     } else if (charId === 'hero_panther') {
-      // Glowing violet mask eyes + sharp panther ears
+      // Glowing violet mask eyes + sharp jaguar ears
       gfx.circle(headCenter.x + eyeShiftX - sepX, headCenter.y - 0.4 + eyeShiftY * 0.4, 1.0).fill(0xc084fc);
       gfx.circle(headCenter.x + eyeShiftX + sepX, headCenter.y - 0.4 + eyeShiftY * 0.4, 1.0).fill(0xc084fc);
       gfx.poly([headCenter.x - 4.5, headCenter.y - 4.2, headCenter.x - 5.5, headCenter.y - 9.2, headCenter.x - 1.5, headCenter.y - 5.6])
@@ -751,7 +753,7 @@ export function drawMarvelHeroToken(p: MarvelHeroDrawContext): void {
       gfx.poly([headCenter.x + 4.5, headCenter.y - 4.2, headCenter.x + 5.5, headCenter.y - 9.2, headCenter.x + 1.5, headCenter.y - 5.6])
         .fill(0x111827).stroke({ width: 1.1, color: 0x090d16 });
     } else if (charId === 'hero_wolverine') {
-      // Lower face jaw + classic black pointed mask fins
+      // Lower face jaw + sharp winged mask fins
       gfx.ellipse(headCenter.x + eyeShiftX * 0.6, headCenter.y + 2.6, 3.8, 2.6).fill(pal.skin);
       gfx.poly([headCenter.x - 4.2, headCenter.y - 2.0, headCenter.x - 8.6, headCenter.y - 8.6, headCenter.x - 1.6, headCenter.y - 4.2])
         .fill(0x090d16);
@@ -782,13 +784,13 @@ export function drawMarvelHeroToken(p: MarvelHeroDrawContext): void {
             : 0x1e293b;
       gfx.ellipse(headCenter.x, headCenter.y - 3.6, headR * 0.88, headR * 0.48).fill(hairC);
       if (charId === 'hero_scarlet') {
-        // Scarlet Witch M-crown tiara
+        // Original peaked Starlight Diadem
         gfx.poly([
-          headCenter.x - 4.6, headCenter.y - 2.6,
-          headCenter.x - 2.4, headCenter.y - 7.8,
-          headCenter.x, headCenter.y - 4.4,
-          headCenter.x + 2.4, headCenter.y - 7.8,
-          headCenter.x + 4.6, headCenter.y - 2.6,
+          headCenter.x - 4.4, headCenter.y - 2.6,
+          headCenter.x - 2.2, headCenter.y - 6.8,
+          headCenter.x, headCenter.y - 8.2,
+          headCenter.x + 2.2, headCenter.y - 6.8,
+          headCenter.x + 4.4, headCenter.y - 2.6,
         ]).fill(0xf43f5e).stroke({ width: 1.0, color: 0x090d16 });
       }
       gfx.circle(headCenter.x + eyeShiftX - sepX, headCenter.y - 0.3 + eyeShiftY * 0.4, 0.9).fill(0x090d16);

@@ -114,7 +114,7 @@ export const SetupScreen: React.FC = () => {
                         className="setup-input"
                       />
                       <span className="shrink-0 text-xs font-bold text-[#38bdf8] tabular-nums">
-                        ${bal} • {wins}W
+                        {bal} pts • {wins}W
                       </span>
                     </div>
 

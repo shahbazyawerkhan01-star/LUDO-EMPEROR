@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { getPlayerColor, stripSeatTag, type PlayerConfig, type RankingEntry } from '../game/rules';
 import type { WinStats } from '../sdk/runSdk';
+import { describeAdaptivePlaystyle, loadAiAdaptiveProfile } from '../state/aiAdaptiveProfile';
 
 export interface PostGameSummaryProps {
   winner: number | null;
@@ -62,11 +63,13 @@ export const PostGameSummary: React.FC<PostGameSummaryProps> = ({
   const podiumThird = rankings.find((r) => r.rank === 3) || rankings[2] || null;
 
   const totalMatchCaptures = rankings.reduce((sum, r) => sum + (r.captures_made || 0), 0);
+  const hasAiOpponents = !isOnline && players.some((p) => p.isAI);
+  const adaptiveInfo = hasAiOpponents ? describeAdaptivePlaystyle(loadAiAdaptiveProfile()) : null;
 
   return (
     <section
       id="post-game-summary"
-      aria-label="Post-Game Summary Leaderboard"
+      aria-label="Casual Match Standings (Unverified)"
       className={`royal-modal-card modal-scroll relative z-[3] w-full max-w-[560px] max-h-[92%] space-y-3.5 overflow-y-auto transition-all duration-300 ${
         entered ? 'translate-y-0 opacity-100' : 'translate-y-3 opacity-0'
       }`}
@@ -89,6 +92,9 @@ export const PostGameSummary: React.FC<PostGameSummaryProps> = ({
             'Match Finished'
           )}
         </h2>
+        <div className="mt-1 text-[11px] font-bold tracking-wider text-[#38bdf8] uppercase">
+          CASUAL — Casual Match Standings (Unverified) • Virtual scores only
+        </div>
         <div className="mt-1 flex flex-wrap items-center justify-center gap-2 text-xs text-[#94a3b8] tabular-nums">
           <span>Post-Game Summary</span>
           <span aria-hidden="true">·</span>
@@ -104,6 +110,16 @@ export const PostGameSummary: React.FC<PostGameSummaryProps> = ({
             Your Final Position: #{myRanking.rank} ({formatOrdinalPosition(myRanking.rank)}) ·{' '}
             {myRanking.percentage}% progress
           </p>
+        )}
+        {adaptiveInfo && (
+          <div
+            id="adaptive-ai-summary-badge"
+            className="mt-2 inline-flex flex-wrap items-center justify-center gap-1.5 rounded-lg border border-[#0297DE]/45 bg-[#05121d]/90 px-2.5 py-1 text-[11px] font-semibold text-[#e2e8f0]"
+          >
+            <span>🧠 Adaptive AI Updated ({adaptiveInfo.tier})</span>
+            <span className="text-[#38bdf8] tabular-nums">{adaptiveInfo.summary}</span>
+            <span className="text-[#94a3b8]">• 📱 On-Device Only</span>
+          </div>
         )}
       </header>
 
@@ -171,12 +187,12 @@ export const PostGameSummary: React.FC<PostGameSummaryProps> = ({
         </div>
       )}
 
-      {/* Full 5-Player Post-Game Leaderboard Table */}
+      {/* Full 5-Player Casual Match Standings Table */}
       <div className="overflow-hidden rounded-xl border border-[#0297DE]/35 bg-[#02070A]/75">
         <div
           className={`grid items-center gap-2 border-b border-[#0297DE]/25 bg-[#05121d]/80 px-3 py-2 text-[11px] font-semibold text-[#94a3b8] ${
             isTournament
-              ? 'grid-cols-[56px_1fr_68px_82px_54px]'
+              ? 'grid-cols-[56px_1fr_68px_82px_66px]'
               : 'grid-cols-[56px_1fr_72px_92px]'
           }`}
         >
@@ -186,7 +202,7 @@ export const PostGameSummary: React.FC<PostGameSummaryProps> = ({
           <div className="text-right" title="Total times captured by opponents">
             Captured
           </div>
-          {isTournament && <div className="text-right">Purse</div>}
+          {isTournament && <div className="text-right">Virtual Pts</div>}
         </div>
 
         <div className="divide-y divide-[#0297DE]/15">
@@ -211,7 +227,7 @@ export const PostGameSummary: React.FC<PostGameSummaryProps> = ({
                 <div
                   className={`grid items-center gap-2 ${
                     isTournament
-                      ? 'grid-cols-[56px_1fr_68px_82px_54px]'
+                      ? 'grid-cols-[56px_1fr_68px_82px_66px]'
                       : 'grid-cols-[56px_1fr_72px_92px]'
                   }`}
                 >
@@ -280,10 +296,10 @@ export const PostGameSummary: React.FC<PostGameSummaryProps> = ({
                     </span>
                   </div>
 
-                  {/* Tournament Balance */}
+                  {/* Casual Virtual Points */}
                   {isTournament && (
                     <div className="text-right font-bold text-[#00ff66] tabular-nums">
-                      ${winStats.balances[r.name] ?? winStats.balances[stripSeatTag(r.name)] ?? 5}
+                      {winStats.balances[r.name] ?? winStats.balances[stripSeatTag(r.name)] ?? 5} pts
                     </div>
                   )}
                 </div>

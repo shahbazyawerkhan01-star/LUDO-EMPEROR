@@ -72,14 +72,14 @@
     { "text": "Compte tes tours, je vais te la faire payer cher ! ⚡😤", "roman": "Compte tes tours !" }
   ],
   "pawn_home": [
-    { "text": "Un pion au chaud ! Touchez-le si vous pouvez ! 🏠💪", "roman": "Un pion au chaud !" },
+    { "text": "Un jeton au chaud ! Touchez-le si vous pouvez ! 🏠💪", "roman": "Un jeton au chaud !" },
     { "text": "Validé ! Un de sécurisé, je pars chasser les autres ! 🔥✨", "roman": "Valide ! Je pars chasser !" },
     { "text": "Bien arrivé à la maison — zéro stress ! 🎉🏠", "roman": "Bien arrive !" },
     { "text": "Entrée de grande classe, propre comme jamais ! 😏👑", "roman": "Entree de grande classe !" },
     { "text": "Celui-là est à la retraite, intouchable ! 😎🎯", "roman": "Celui-la est intouchable !" },
     { "text": "Je sens déjà le trophée, plus qu'à finir le taf ! 🏆⚡", "roman": "Je sens deja le trophee !" },
     { "text": "Glissé tout seul comme sur des roulettes ! 🧈✨", "roman": "Comme sur des roulettes !" },
-    { "text": "Maintenant mes autres pions passent à l'attaque ! 🚀🔥", "roman": "Passent a l'attaque !" },
+    { "text": "Maintenant mes autres jetons passent à l'attaque ! 🚀🔥", "roman": "Passent a l'attaque !" },
     { "text": "Quel soulagement ! Vous avez raté le coche ! 😜👑", "roman": "Vous avez rate le coche !" },
     { "text": "Encore un pas vers le sacre suprême ! 💥✨", "roman": "Un pas vers le sacre !" }
   ],
@@ -137,7 +137,7 @@
     { "text": "Un faux pas et je t'envoie direct en vacances à la base ! ⚠️💥", "roman": "Un faux pas et tu pars !" },
     { "text": "Faut bloquer le premier avant qu'il s'envole ! 👀🎯", "roman": "Faut bloquer le premier !" },
     { "text": "La tension est électrique sur ce plateau ! ⚡👑", "roman": "La tension est electrique !" },
-    { "text": "Joue prudemment, j'ai ton pion dans le viseur ! 😤🔥", "roman": "J'ai ton pion dans le viseur !" },
+    { "text": "Joue prudemment, j'ai ton jeton dans le viseur ! 😤🔥", "roman": "J'ai ton jeton dans le viseur !" },
     { "text": "Qui va sortir le gros retournement de situation ? 🌀✨", "roman": "Gros retournement ?" },
     { "text": "Jouez vite la mif, on veut du rythme ! 🚀🎲", "roman": "Jouez vite la mif !" },
     { "text": "Sors de ta case étoile si t'as pas peur ! 😎⚔️", "roman": "Sors de ta case etoile !" },

@@ -20,6 +20,8 @@ import { voiceNoteRecorder } from '../network/audioCapture';
 import { multiplayerClient } from '../network/multiplayerClient';
 import { normalizeCameraTiltDeg, type TokenGenderMode, type TokenStyleId } from '../sdk/runSdk';
 import {
+  isInterstitialAdsEnabled,
+  isRewardedAdsEnabled,
   preloadInterstitialAd,
   preloadRewardedAd,
   showInterstitialAd,
@@ -41,6 +43,10 @@ import {
   WISH_GEM_COST,
 } from '../sdk/progression';
 import {
+  describeAdaptivePlaystyle,
+  hasAiAdaptiveTrainedFile,
+} from '../state/aiAdaptiveProfile';
+import {
   clearMatchHistory,
   computeMatchHistorySummary,
   formatHistoryDuration,
@@ -50,6 +56,7 @@ import {
 import { useGameStore } from '../state/store';
 import { ChatDrawerModal } from './ChatDrawerModal';
 import { MultiplayerLobbyModal } from './MultiplayerLobbyModal';
+import { PrivacySafetyModal, ReportPlayerModal } from './PrivacySafetyModal';
 import { TutorialModal } from './TutorialModal';
 import { VictoryCelebrationModal } from './VictoryCelebrationModal';
 import { WhisperComposerModal } from './WhisperComposerModal';
@@ -115,6 +122,10 @@ export const MatchHistoryModal: React.FC<{ onClose: () => void }> = ({ onClose }
           >
             ✕
           </button>
+        </div>
+
+        <div className="rounded-lg border border-[#0297DE]/35 bg-[#05121d]/90 px-3 py-1.5 text-[11px] font-semibold text-[#38bdf8]">
+          CASUAL — Casual Match History (Unverified) • Local device records &amp; virtual scores only.
         </div>
 
         {/* Career Summary Grid */}
@@ -339,7 +350,7 @@ export const MatchHistoryModal: React.FC<{ onClose: () => void }> = ({ onClose }
                         <div className="text-right">%</div>
                         <div className="text-right">Cap</div>
                         <div className="text-right">GotHit</div>
-                        {showPurse && <div className="text-right">Purse</div>}
+                        {showPurse && <div className="text-right">Pts</div>}
                       </div>
 
                       <div className="divide-y divide-[#0297DE]/12">
@@ -390,7 +401,7 @@ export const MatchHistoryModal: React.FC<{ onClose: () => void }> = ({ onClose }
                               </div>
                               {showPurse && (
                                 <div className="text-right font-mono font-bold text-[#00ff66] tabular-nums">
-                                  {typeof p.purse === 'number' ? `$${p.purse}` : '—'}
+                                  {typeof p.purse === 'number' ? `${p.purse} pts` : '—'}
                                 </div>
                               )}
                             </div>
@@ -524,13 +535,13 @@ export const DailyMissionsModal: React.FC<{ onClose: () => void }> = ({ onClose 
       label: opt.label,
       subtitle: PACK_STYLE_IDS.has(opt.value)
         ? opt.value === 'hero_mix_4'
-          ? '🦸 4-Player Marvel Heroes Mix (cycles Seat 5)'
+          ? '🦸 4-Player Cosmic Guardians Mix (cycles Seat 5)'
           : '🌟 5-Player Mix Pack (5 Seats)'
         : opt.group === 'marvel'
-          ? '🦸 Single Marvel Hero Token'
+          ? '🦸 Single Cosmic Guardian Token'
           : opt.group === 'animals'
             ? '🐾 3D Animal Token'
-            : '🧍 3D Hero Token',
+            : '🧍 3D Champion Token',
       cost: getItemGemCost('tokens', opt.value),
       isPack: PACK_STYLE_IDS.has(opt.value),
     })),
@@ -593,8 +604,8 @@ export const DailyMissionsModal: React.FC<{ onClose: () => void }> = ({ onClose 
             </h2>
             <p className="text-[11px] text-[#94a3b8]">
               {viewMode === 'shop'
-                ? 'Unlock & equip 5-Way packs, boards, dice & arenas without ads'
-                : '3 fresh tasks daily at 12:00 AM • Tracked across local & online 5-Way matches'}
+                ? 'Unlock & equip 5-Way packs, boards, dice & arenas with Virtual Streak Gems'
+                : '3 fresh casual tasks daily at 12:00 AM • Virtual Gems only (no real-money value)'}
             </p>
           </div>
           <button
@@ -732,10 +743,10 @@ export const DailyMissionsModal: React.FC<{ onClose: () => void }> = ({ onClose 
                 </span>
               </div>
               <div className="text-[11px] text-[#FC734D] font-semibold tabular-nums">
-                🎁 +1 Free Bonus Spin ({progression.bonusAdProgress}/{BONUS_ADS_PER_UNLOCK} — 3/3 unlocks 1 locked item free!)
+                🎁 +1 Free Bonus Reward ({progression.bonusAdProgress}/{BONUS_ADS_PER_UNLOCK} — 3/3 unlocks 1 locked item free!)
               </div>
               <div className="text-[10px] text-[#94a3b8]">
-                Streak bonus caps at +50 💎 (Day 5+). Missing a day resets streak to 0; earned Gems stay saved.
+                Streak bonus caps at +50 💎 (Day 5+). Virtual Gems stay saved on this device and have zero cash value.
               </div>
             </div>
 
@@ -882,8 +893,8 @@ export const DailyMissionsModal: React.FC<{ onClose: () => void }> = ({ onClose 
             </div>
 
             <div className="rounded-lg border border-[#0297DE]/25 bg-[#05121d]/85 px-3 py-1.5 text-center text-[11px] text-[#94a3b8]">
-              🎲 In-Match Lucky Wish cooldown skip or reroll is also available for{' '}
-              <strong className="text-[#38bdf8]">{WISH_GEM_COST} 💎</strong> inside Lucky Wish!
+              🎲 Virtual Gems are earned from gameplay only — zero purchases or real-money value. Lucky Wish skips also cost{' '}
+              <strong className="text-[#38bdf8]">{WISH_GEM_COST} 💎</strong>!
             </div>
           </div>
         )}
@@ -910,7 +921,9 @@ export const DailyRewardModal: React.FC<{ onClose: () => void }> = ({ onClose })
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
-    void preloadRewardedAd('daily_bonus_progress');
+    if (isRewardedAdsEnabled()) {
+      void preloadRewardedAd('daily_bonus_progress');
+    }
     const id = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
@@ -963,7 +976,7 @@ export const DailyRewardModal: React.FC<{ onClose: () => void }> = ({ onClose })
       id="modals-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label="Daily Reward Spin"
+      aria-label="Daily Reward"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -971,15 +984,15 @@ export const DailyRewardModal: React.FC<{ onClose: () => void }> = ({ onClose })
       <div className="royal-modal-card modal-scroll w-full max-w-[520px] max-h-[90%] space-y-4 overflow-y-auto">
         <div className="flex items-center justify-between gap-2 border-b border-[#0297DE]/25 pb-3">
           <div>
-            <h2 className="royal-modal-title text-2xl">🎁 DAILY REWARD SPIN</h2>
+            <h2 className="royal-modal-title text-2xl">🎁 DAILY REWARD</h2>
             <p className="text-[11px] text-[#94a3b8]">
-              4-day rotating free cosmetic unlocks &amp; bonus spin meter
+              4-day rotating free virtual cosmetic unlocks &amp; bonus reward meter (no cash prizes)
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close Daily Reward Spin"
+            aria-label="Close Daily Reward"
             className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full border border-[#0297DE]/40 bg-[#05121d] font-bold text-[#f8fafc] transition-colors hover:border-[#38bdf8] hover:bg-[#081f30]"
           >
             ✕
@@ -1008,7 +1021,7 @@ export const DailyRewardModal: React.FC<{ onClose: () => void }> = ({ onClose })
 
           <div className="frost-box px-2.5 py-2 text-center">
             <div className="text-[10px] font-bold tracking-wide text-[#94a3b8] uppercase">
-              Bonus Spin
+              Bonus Reward
             </div>
             <div className="mt-0.5 font-mono text-sm font-bold text-[#ffb703] tabular-nums">
               {dailyStatus.bonusAdProgress}/{dailyStatus.bonusTarget}
@@ -1076,7 +1089,9 @@ export const DailyRewardModal: React.FC<{ onClose: () => void }> = ({ onClose })
               onClick={() => watchBonusProgressAdAction()}
               className="min-h-[42px] w-full cursor-pointer rounded-xl border border-[#0297DE]/70 bg-[#0297DE]/20 px-3 font-display text-sm font-bold text-[#38bdf8] transition hover:bg-[#0297DE]/35 hover:text-white"
             >
-              🎬 Watch Ad for Bonus Progress (+{dailyStatus.bonusAdProgress}/{dailyStatus.bonusTarget})
+              {isRewardedAdsEnabled()
+                ? `🎬 Watch Ad for Bonus Progress (+${dailyStatus.bonusAdProgress}/${dailyStatus.bonusTarget})`
+                : `🎁 Claim Free Bonus Progress (+${dailyStatus.bonusAdProgress}/${dailyStatus.bonusTarget})`}
             </button>
           )}
         </div>
@@ -1126,6 +1141,7 @@ export const Modals: React.FC = () => {
     progression,
     players,
     winStats,
+    aiAdaptiveProfile,
     gameStarted,
     hasRolled,
     isRolling,
@@ -1141,11 +1157,16 @@ export const Modals: React.FC = () => {
     pendingCoachMove,
     pendingGulMove,
     pendingSaveToken,
+    saveTokenUsedThisMatch,
     penaltySaveUsedThisMatch,
     incomingWhispers,
     chatMessages,
     whisperModalOpen,
+    blockedWhisperSeats,
+    roomSeatBlocks,
     setActiveModal,
+    openPrivacyModal,
+    openReportModal,
     openWishModal,
     setMatchWish,
     clearMatchWish,
@@ -1158,13 +1179,15 @@ export const Modals: React.FC = () => {
     openWhisperModal,
     updatePrefs,
     updatePlayer,
-    resetWinStats,
+    clearAppStorageSafeAction,
     confirmCoachSkipMove,
     resolvePenaltySave,
     confirmGulChoice,
     speakPlayerText,
     toggleAiVoiceMute,
     toggleSeatMute,
+    blockPlayerSeat,
+    unblockPlayerSeat,
     playIncomingWhisper,
     dismissIncomingWhisper,
     playVoiceNote,
@@ -1179,6 +1202,11 @@ export const Modals: React.FC = () => {
   const [wishDraft, setWishDraft] = useState<[number, number]>([6, 5]);
   const [tokenGroupFilter, setTokenGroupFilter] = useState<'all' | 'marvel' | 'humans' | 'animals'>('all');
   const [recordingVoice, setRecordingVoice] = useState(() => voiceNoteRecorder.isRecording());
+  const [clearStorageConfirmOpen, setClearStorageConfirmOpen] = useState(false);
+  const [clearStorageFeedback, setClearStorageFeedback] = useState<{
+    keptAiProfile: boolean;
+    message: string;
+  } | null>(null);
   const customMusicInputRef = React.useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -1188,18 +1216,20 @@ export const Modals: React.FC = () => {
   }, [wishSeatIdx, activeModal]);
 
   useEffect(() => {
-    if (activeModal === 'settings') {
+    const rewardedReady = isRewardedAdsEnabled();
+    const interstitialReady = isInterstitialAdsEnabled();
+    if (activeModal === 'settings' && rewardedReady) {
       void preloadRewardedAd('settings_unlock_tokens');
       void preloadRewardedAd('settings_unlock_backgrounds');
       void preloadRewardedAd('settings_unlock_boardLayouts');
       void preloadRewardedAd('settings_unlock_diceLayouts');
-    } else if (activeModal === 'paused') {
+    } else if (activeModal === 'paused' && interstitialReady) {
       void preloadInterstitialAd('timer_resume');
-    } else if (activeModal === 'saveToken') {
+    } else if (activeModal === 'saveToken' && rewardedReady) {
       void preloadRewardedAd('save_token');
-    } else if (activeModal === 'penaltySave') {
+    } else if (activeModal === 'penaltySave' && rewardedReady) {
       void preloadRewardedAd('penalty_save');
-    } else if (activeModal === 'wishChoice') {
+    } else if (activeModal === 'wishChoice' && rewardedReady) {
       void preloadRewardedAd('wish_set');
       void preloadRewardedAd('wish_roll');
     }
@@ -1242,6 +1272,7 @@ export const Modals: React.FC = () => {
   }
 
   const close = () => {
+    setClearStorageConfirmOpen(false);
     setActiveModal(null);
   };
 
@@ -1253,6 +1284,12 @@ export const Modals: React.FC = () => {
   }
   if (activeModal === 'dailyReward') {
     return <DailyRewardModal onClose={close} />;
+  }
+  if (activeModal === 'privacy') {
+    return <PrivacySafetyModal />;
+  }
+  if (activeModal === 'report') {
+    return <ReportPlayerModal />;
   }
 
   const handleProfileVoiceRecord = () => {
@@ -1400,7 +1437,7 @@ export const Modals: React.FC = () => {
                                     onClick={() => unlockSettingItemAction('boardLayouts', id, theme.name, true)}
                                     className="min-h-[34px] cursor-pointer rounded-md border border-[#FC734D]/60 bg-[#FC734D]/15 px-2.5 py-1 font-display text-xs font-bold text-[#ff8866] hover:bg-[#FC734D]/25"
                                   >
-                                    Unlock (Ad)
+                                    {isRewardedAdsEnabled() ? 'Unlock (Ad)' : 'Unlock Free'}
                                   </button>
                                 )}
                                 {(() => {
@@ -1489,7 +1526,7 @@ export const Modals: React.FC = () => {
                                     onClick={() => unlockSettingItemAction('diceLayouts', id, ds.name, true)}
                                     className="min-h-[34px] cursor-pointer rounded-md border border-[#FC734D]/60 bg-[#FC734D]/15 px-2.5 py-1 font-display text-xs font-bold text-[#ff8866] hover:bg-[#FC734D]/25"
                                   >
-                                    Unlock (Ad)
+                                    {isRewardedAdsEnabled() ? 'Unlock (Ad)' : 'Unlock Free'}
                                   </button>
                                 )}
                                 {(() => {
@@ -1536,7 +1573,7 @@ export const Modals: React.FC = () => {
                   <div className="rounded-xl border border-[#0297DE]/28 bg-[#05121d]/85 p-3.5 space-y-2.5">
                     <div className="flex items-center justify-between">
                       <span className="font-display text-sm font-bold text-[#38bdf8] uppercase">
-                        Tokens (Marvel, 3D Heroes, Animals &amp; SFX)
+                        Tokens (Cosmic Guardians, 3D Champions, Animals &amp; SFX)
                       </span>
                       <span className="text-xs font-bold tabular-nums text-[#94a3b8]">
                         ({counts.unlocked}/{counts.total})
@@ -1545,8 +1582,8 @@ export const Modals: React.FC = () => {
                     <div className="flex flex-wrap gap-1.5">
                       {([
                         { id: 'all', label: 'All' },
-                        { id: 'marvel', label: '🦸 Marvel' },
-                        { id: 'humans', label: '🧍 Heroes' },
+                        { id: 'marvel', label: '🦸 Guardians' },
+                        { id: 'humans', label: '🧍 Champions' },
                         { id: 'animals', label: '🐾 Animals' },
                       ] as const).map((tab) => {
                         const active = tokenGroupFilter === tab.id;
@@ -1609,7 +1646,7 @@ export const Modals: React.FC = () => {
                                     onClick={() => unlockSettingItemAction('tokens', opt.value, opt.label, true)}
                                     className="min-h-[34px] cursor-pointer rounded-md border border-[#FC734D]/60 bg-[#FC734D]/15 px-2.5 py-1 font-display text-xs font-bold text-[#ff8866] hover:bg-[#FC734D]/25"
                                   >
-                                    Unlock (Ad)
+                                    {isRewardedAdsEnabled() ? 'Unlock (Ad)' : 'Unlock Free'}
                                   </button>
                                   {(() => {
                                     const cost = getItemGemCost('tokens', opt.value);
@@ -1752,7 +1789,7 @@ export const Modals: React.FC = () => {
                                   onClick={() => unlockSettingItemAction('backgrounds', b.id, b.label, true)}
                                   className="min-h-[34px] cursor-pointer rounded-md border border-[#FC734D]/60 bg-[#FC734D]/15 px-2.5 py-1 font-display text-xs font-bold text-[#ff8866] hover:bg-[#FC734D]/25"
                                 >
-                                  Unlock (Ad)
+                                  {isRewardedAdsEnabled() ? 'Unlock (Ad)' : 'Unlock Free'}
                                 </button>
                                 {(() => {
                                   const cost = getItemGemCost('backgrounds', b.id);
@@ -1874,6 +1911,9 @@ export const Modals: React.FC = () => {
                     </option>
                   ))}
                 </select>
+                <p className="mt-1.5 text-[11px] leading-snug text-[#94a3b8]">
+                  Audio Rights: All bundled soundtracks and Web Audio SFX are original synthesized compositions created for this app. Custom audio stays local in your browser.
+                </p>
               </div>
 
               <div className="rounded-xl border border-[#0297DE]/25 bg-[#05121d]/85 p-3">
@@ -2027,42 +2067,186 @@ export const Modals: React.FC = () => {
                   {prefs.rotateBoard ? 'ON' : 'OFF'}
                 </button>
               </div>
+              {/* Adaptive AI Status Card (100% On-Device) */}
+              {(() => {
+                const adaptiveInfo = describeAdaptivePlaystyle(aiAdaptiveProfile);
+                const filePresent = hasAiAdaptiveTrainedFile();
+                return (
+                  <div
+                    id="adaptive-ai-settings-card"
+                    className="col-span-2 rounded-xl border border-[#0297DE]/35 bg-[#05121d]/90 px-3.5 py-3 space-y-2"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="font-display text-xs font-bold text-[#38bdf8] uppercase">
+                          🧠 Adaptive AI (Device-Only)
+                        </div>
+                        <div className="text-[11px] text-[#94a3b8]">
+                          📱 On-Device Only (<code className="text-[#38bdf8]">localStorage</code>) • Never uploaded or active online
+                        </div>
+                      </div>
+                      <span className="rounded-md border border-[#0297DE]/45 bg-[#0297DE]/15 px-2.5 py-1 font-display text-xs font-bold text-[#f8fafc] tabular-nums">
+                        {adaptiveInfo.tier} · Lv.{Math.round(aiAdaptiveProfile.skillLevel)}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] tabular-nums">
+                      <div className="rounded-lg border border-[#0297DE]/20 bg-[#02070A]/80 px-2.5 py-1.5">
+                        <div className="text-[#94a3b8]">Playstyle</div>
+                        <div className="font-bold text-[#f8fafc]">{adaptiveInfo.label}</div>
+                      </div>
+                      <div className="rounded-lg border border-[#0297DE]/20 bg-[#02070A]/80 px-2.5 py-1.5">
+                        <div className="text-[#94a3b8]">Games / Wins</div>
+                        <div className="font-bold text-[#f8fafc]">
+                          {aiAdaptiveProfile.gamesPlayed}G / {aiAdaptiveProfile.winsAgainstAi}W
+                        </div>
+                      </div>
+                      <div className="rounded-lg border border-[#0297DE]/20 bg-[#02070A]/80 px-2.5 py-1.5">
+                        <div className="text-[#94a3b8]">Capture Rate</div>
+                        <div className="font-bold text-[#38bdf8]">
+                          {Math.round(aiAdaptiveProfile.captureRate * 100)}%
+                        </div>
+                      </div>
+                      <div className="rounded-lg border border-[#0297DE]/20 bg-[#02070A]/80 px-2.5 py-1.5">
+                        <div className="text-[#94a3b8]">Trained File</div>
+                        <div className="font-bold text-[#00ff66]">
+                          {filePresent ? 'Saved on Device' : 'Fresh Default'}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           </div>
 
+          {clearStorageFeedback && (
+            <div
+              id="clear-storage-feedback"
+              className={`rounded-xl border px-3.5 py-2.5 text-xs font-semibold ${
+                clearStorageFeedback.keptAiProfile
+                  ? 'border-[#00ff66]/45 bg-[#00ff66]/10 text-[#d1fae5]'
+                  : 'border-[#FC734D]/65 bg-[#FC734D]/15 text-[#fed7aa]'
+              }`}
+            >
+              {clearStorageFeedback.keptAiProfile ? '🛡️ ' : '⚠️ '}
+              {clearStorageFeedback.message}
+            </div>
+          )}
+
+          {clearStorageConfirmOpen && (
+            <div
+              id="clear-storage-confirm-box"
+              role="alertdialog"
+              aria-label="Confirm Clear Saved Data and Adaptive AI File"
+              className="rounded-xl border border-[#FC734D]/75 bg-[#081523] p-4 space-y-3 shadow-lg"
+            >
+              <div className="space-y-1">
+                <div className="font-display text-sm font-bold text-[#ff8866]">
+                  🗑️ Also delete your trained AI?
+                </div>
+                <p className="text-xs leading-relaxed text-[#e2e8f0]">
+                  You have an on-device <strong className="text-white">Adaptive AI Trained File</strong>{' '}
+                  (Skill Lv.{Math.round(aiAdaptiveProfile.skillLevel)}, {aiAdaptiveProfile.gamesPlayed}{' '}
+                  games learned). Choose whether to keep your trained AI while clearing
+                  preferences, stats, match history &amp; progression, or delete everything so AI
+                  learns again from scratch.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  id="clear-storage-keep-ai-btn"
+                  onClick={() => {
+                    const res = clearAppStorageSafeAction(false);
+                    setClearStorageFeedback({ keptAiProfile: true, message: res.message });
+                    setClearStorageConfirmOpen(false);
+                  }}
+                  className="flex-1 min-w-[170px] cursor-pointer rounded-xl border border-[#00ff66]/55 bg-[#00ff66]/15 px-3 py-2.5 font-display text-xs font-bold text-[#00ff66] hover:bg-[#00ff66]/25"
+                >
+                  Keep my trained AI
+                </button>
+                <button
+                  type="button"
+                  id="clear-storage-delete-all-btn"
+                  onClick={() => {
+                    const res = clearAppStorageSafeAction(true);
+                    setClearStorageFeedback({ keptAiProfile: false, message: res.message });
+                    setClearStorageConfirmOpen(false);
+                  }}
+                  className="flex-1 min-w-[160px] cursor-pointer rounded-xl border border-[#FC734D]/75 bg-[#FC734D]/20 px-3 py-2.5 font-display text-xs font-bold text-[#ff8866] hover:bg-[#FC734D]/35"
+                >
+                  Delete everything
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setClearStorageConfirmOpen(false)}
+                  className="cursor-pointer rounded-xl border border-[#0297DE]/40 bg-[#05121d] px-3.5 py-2.5 font-display text-xs font-bold text-[#f8fafc] hover:bg-[#081f30]"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="space-y-2.5 pt-1">
-            <div className="flex gap-3">
+            <div className="flex flex-wrap gap-3">
               <button
                 type="button"
                 onClick={() => setActiveModal('howto')}
-                className="flex-1 cursor-pointer rounded-xl border border-[#38bdf8]/60 bg-[#0297DE] py-3.5 font-display text-base font-bold text-white transition hover:bg-[#0284c7]"
+                className="flex-1 min-w-[140px] cursor-pointer rounded-xl border border-[#38bdf8]/60 bg-[#0297DE] py-3.5 font-display text-base font-bold text-white transition hover:bg-[#0284c7]"
               >
                 📖 HOW TO PLAY
               </button>
               <button
                 type="button"
                 onClick={() => setActiveModal('history')}
-                className="flex-1 cursor-pointer rounded-xl border border-[#0297DE]/45 bg-[#05121d] py-3.5 font-display text-base font-bold text-[#38bdf8] hover:bg-[#081f30]"
+                className="flex-1 min-w-[140px] cursor-pointer rounded-xl border border-[#0297DE]/45 bg-[#05121d] py-3.5 font-display text-base font-bold text-[#38bdf8] hover:bg-[#081f30]"
               >
                 📜 {translate(prefs.language, 'history')}
               </button>
-            </div>
-            <div className="flex gap-3">
               <button
                 type="button"
-                onClick={resetWinStats}
-                className="flex-1 cursor-pointer rounded-xl border border-[#FC734D]/60 bg-[#FC734D]/15 py-3 font-display text-sm font-bold text-[#ff8866] hover:bg-[#FC734D]/25"
+                id="settings-privacy-safety-btn"
+                onClick={() => openPrivacyModal('settings')}
+                className="flex-1 min-w-[160px] cursor-pointer rounded-xl border border-[#0297DE]/45 bg-[#05121d] py-3.5 font-display text-sm font-bold text-[#38bdf8] hover:border-[#38bdf8] hover:bg-[#081f30]"
+              >
+                🛡️ Privacy &amp; Data Safety
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setClearStorageFeedback(null);
+                  setClearStorageConfirmOpen(true);
+                }}
+                className="flex-1 min-w-[130px] cursor-pointer rounded-xl border border-[#FC734D]/60 bg-[#FC734D]/15 py-3 font-display text-sm font-bold text-[#ff8866] hover:bg-[#FC734D]/25"
               >
                 RESET STATS
+              </button>
+              <button
+                type="button"
+                id="clear-saved-data-btn"
+                onClick={() => {
+                  setClearStorageFeedback(null);
+                  setClearStorageConfirmOpen(true);
+                }}
+                className="flex-1 min-w-[155px] cursor-pointer rounded-xl border border-[#FC734D]/60 bg-[#FC734D]/15 py-3 font-display text-sm font-bold text-[#ff8866] hover:bg-[#FC734D]/25"
+              >
+                🗑️ CLEAR SAVED DATA
               </button>
               {useGameStore.getState().screen === 'playing' && (
                 <button
                   type="button"
                   onClick={() => {
                     close();
-                    exitMatchToMenu();
+                    if (useGameStore.getState().isOnline) {
+                      multiplayerClient.disconnectAndReset();
+                    } else {
+                      exitMatchToMenu();
+                    }
                   }}
-                  className="flex-1 cursor-pointer rounded-xl border border-[#0297DE]/40 bg-[#05121d] py-3 font-display text-sm font-bold text-[#f8fafc] hover:bg-[#081f30]"
+                  className="flex-1 min-w-[130px] cursor-pointer rounded-xl border border-[#0297DE]/40 bg-[#05121d] py-3 font-display text-sm font-bold text-[#f8fafc] hover:bg-[#081f30]"
                 >
                   🚪 EXIT MATCH
                 </button>
@@ -2070,7 +2254,7 @@ export const Modals: React.FC = () => {
               <button
                 type="button"
                 onClick={close}
-                className="flex-1 cursor-pointer rounded-xl bg-gradient-to-r from-[#FC734D] to-[#ff8866] py-3 font-display text-base font-bold text-[#02070A] shadow-md transition hover:brightness-105"
+                className="flex-1 min-w-[120px] cursor-pointer rounded-xl bg-gradient-to-r from-[#FC734D] to-[#ff8866] py-3 font-display text-base font-bold text-[#02070A] shadow-md transition hover:brightness-105"
               >
                 DONE
               </button>
@@ -2081,19 +2265,19 @@ export const Modals: React.FC = () => {
 
       {/* 2. Background Music Modal */}
       {activeModal === 'music' && (
-        <div className="royal-modal-card w-full max-w-[400px] space-y-4">
-          <div className="flex items-center justify-between border-b border-[#0297DE]/25 pb-3">
-            <h2 className="royal-modal-title text-2xl">🎵 BACKGROUND MUSIC</h2>
+        <div className="royal-modal-card music-modal-card modal-scroll flex w-full flex-col overflow-y-auto">
+          <div className="flex shrink-0 items-center justify-between border-b border-[#0297DE]/25 pb-2.5">
+            <h2 className="royal-modal-title music-modal-title">🎵 BACKGROUND MUSIC</h2>
             <button
               type="button"
               onClick={close}
-              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-[#0297DE]/40 bg-[#05121d] font-bold text-[#f8fafc] hover:border-[#38bdf8] hover:bg-[#081f30]"
+              className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-[#0297DE]/40 bg-[#05121d] text-base font-bold text-[#f8fafc] hover:border-[#38bdf8] hover:bg-[#081f30]"
             >
               ✕
             </button>
           </div>
 
-          <div className="space-y-2">
+          <div className="music-tracks-grid">
             {MUSIC_TRACKS.map((track) => {
               const active = prefs.musicId === track.id;
               return (
@@ -2108,22 +2292,22 @@ export const Modals: React.FC = () => {
                     }
                     updatePrefs({ musicId: track.id });
                   }}
-                  className="flex w-full cursor-pointer items-center justify-between rounded-xl border px-3.5 py-2.5 text-left font-display text-sm font-bold transition-colors"
+                  className="music-track-btn flex w-full cursor-pointer items-center justify-between gap-2 border text-left font-display font-bold transition-colors"
                   style={{
                     borderColor: active ? '#0297DE' : 'rgba(2, 151, 222, 0.25)',
                     background: active ? 'rgba(2, 151, 222, 0.24)' : 'rgba(5, 18, 29, 0.85)',
                     color: active ? '#38bdf8' : '#f8fafc',
                   }}
                 >
-                  <span>{track.label}</span>
-                  <span>{active ? '🔊 Active' : track.id === 'custom' ? '📁 Upload' : '▶'}</span>
+                  <span className="truncate">{track.label}</span>
+                  <span className="shrink-0">{active ? '🔊 Active' : track.id === 'custom' ? '📁 Upload' : '▶'}</span>
                 </button>
               );
             })}
           </div>
 
-          <div>
-            <div className="mb-1 flex justify-between font-display text-xs font-bold text-[#38bdf8]">
+          <div className="shrink-0">
+            <div className="music-volume-label mb-1 flex justify-between font-display font-bold text-[#38bdf8]">
               <span>MUSIC VOLUME</span>
               <span className="tabular-nums text-[#f8fafc]">{Math.round((prefs.musicVolume ?? 0.45) * 100)}%</span>
             </div>
@@ -2138,10 +2322,14 @@ export const Modals: React.FC = () => {
             />
           </div>
 
+          <p className="music-rights-note shrink-0 rounded-lg border border-[#0297DE]/25 bg-[#05121d]/85 leading-snug text-[#94a3b8]">
+            Audio Rights: All bundled soundtracks and sound effects are original Web Audio synthesizer compositions created for this app. Uploaded custom tracks stay strictly on your device.
+          </p>
+
           <button
             type="button"
             onClick={close}
-            className="w-full cursor-pointer rounded-xl bg-gradient-to-r from-[#FC734D] to-[#ff8866] py-2.5 font-display text-sm font-bold text-[#02070A] shadow-md transition hover:brightness-105"
+            className="music-done-btn w-full shrink-0 cursor-pointer rounded-xl bg-gradient-to-r from-[#FC734D] to-[#ff8866] font-display font-bold text-[#02070A] shadow-md transition hover:brightness-105"
           >
             DONE
           </button>
@@ -2227,31 +2415,43 @@ export const Modals: React.FC = () => {
               </button>
             ) : !isSet ? (
               <div className="space-y-2.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    void showRewardedAd({
-                      placement: 'wish_set',
-                      label: 'Set Your Lucky Wish',
-                      onAdComplete: () => openWishModal(seat),
-                      onAdError: () => showToast('Watch the full ad to set your Wish.'),
-                    });
-                  }}
-                  className="w-full min-h-[46px] cursor-pointer rounded-xl bg-gradient-to-r from-[#FC734D] to-[#ff8866] py-3 font-display text-base font-bold text-[#02070A] shadow-lg transition hover:brightness-105"
-                >
-                  🎬 Set the Wish (Watch Ad)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => useGemsForWishAction('set', seat)}
-                  className={`w-full min-h-[44px] cursor-pointer rounded-xl border py-2.5 font-display text-sm font-bold tabular-nums transition ${
-                    canAffordWishGems
-                      ? 'border-[#0297DE]/70 bg-[#0297DE]/25 text-[#f8fafc] hover:bg-[#0297DE]/40'
-                      : 'border-[#0297DE]/25 bg-[#05121d] text-[#94a3b8]'
-                  }`}
-                >
-                  💎 Set the Wish ({WISH_GEM_COST} 💎 • No Ad)
-                </button>
+                {isRewardedAdsEnabled() ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void showRewardedAd({
+                          placement: 'wish_set',
+                          label: 'Set Your Lucky Wish',
+                          onAdComplete: () => openWishModal(seat),
+                          onAdError: () => showToast('Watch the full ad to set your Wish.'),
+                        });
+                      }}
+                      className="w-full min-h-[46px] cursor-pointer rounded-xl bg-gradient-to-r from-[#FC734D] to-[#ff8866] py-3 font-display text-base font-bold text-[#02070A] shadow-lg transition hover:brightness-105"
+                    >
+                      🎬 Set the Wish (Watch Ad)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => useGemsForWishAction('set', seat)}
+                      className={`w-full min-h-[44px] cursor-pointer rounded-xl border py-2.5 font-display text-sm font-bold tabular-nums transition ${
+                        canAffordWishGems
+                          ? 'border-[#0297DE]/70 bg-[#0297DE]/25 text-[#f8fafc] hover:bg-[#0297DE]/40'
+                          : 'border-[#0297DE]/25 bg-[#05121d] text-[#94a3b8]'
+                      }`}
+                    >
+                      💎 Set the Wish ({WISH_GEM_COST} 💎 • No Ad)
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => openWishModal(seat)}
+                    className="w-full min-h-[46px] cursor-pointer rounded-xl bg-gradient-to-r from-[#FC734D] to-[#ff8866] py-3 font-display text-base font-bold text-[#02070A] shadow-lg transition hover:brightness-105"
+                  >
+                    ✨ Set Lucky Wish (Free)
+                  </button>
+                )}
               </div>
             ) : (
               <div className="space-y-2.5">
@@ -2259,17 +2459,22 @@ export const Modals: React.FC = () => {
                   type="button"
                   disabled={!canRollWishNow}
                   onClick={() => {
+                    const executeWishRoll = () => {
+                      setActiveModal(null);
+                      if (isOnline) {
+                        multiplayerClient.rollDice(true);
+                      } else {
+                        rollLocalDice(true);
+                      }
+                    };
+                    if (!isRewardedAdsEnabled()) {
+                      executeWishRoll();
+                      return;
+                    }
                     void showRewardedAd({
                       placement: 'wish_roll',
                       label: `Roll Lucky Wish (${wishPair[0]} & ${wishPair[1]})`,
-                      onAdComplete: () => {
-                        setActiveModal(null);
-                        if (isOnline) {
-                          multiplayerClient.rollDice(true);
-                        } else {
-                          rollLocalDice(true);
-                        }
-                      },
+                      onAdComplete: executeWishRoll,
                       onAdError: () => showToast('Watch the full ad to roll your Wish.'),
                     });
                   }}
@@ -2284,7 +2489,7 @@ export const Modals: React.FC = () => {
                       : '1px solid rgba(2, 151, 222, 0.25)',
                   }}
                 >
-                  <div>🎲 Roll the Wish (Watch Ad)</div>
+                  <div>{isRewardedAdsEnabled() ? '🎲 Roll the Wish (Watch Ad)' : '🎲 Roll Lucky Wish (Free)'}</div>
                   <div className="text-[11px] font-semibold opacity-90 tabular-nums">
                     {rollsLeft > 0
                       ? `Locked: ${rollsLeft} roll${rollsLeft === 1 ? '' : 's'} remaining`
@@ -2294,7 +2499,7 @@ export const Modals: React.FC = () => {
                   </div>
                 </button>
 
-                {canRollWishNow && (
+                {canRollWishNow && isRewardedAdsEnabled() && (
                   <button
                     type="button"
                     onClick={() => useGemsForWishAction('roll', seat)}
@@ -2323,49 +2528,72 @@ export const Modals: React.FC = () => {
                   </button>
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    void showRewardedAd({
-                      placement: 'wish_set',
-                      label: 'Change Lucky Wish',
-                      onAdComplete: () => openWishModal(seat),
-                      onAdError: () => showToast('Watch the full ad to change your Wish.'),
-                    });
-                  }}
-                  className="w-full min-h-[44px] cursor-pointer rounded-xl border border-[#FC734D]/55 bg-[#FC734D]/15 py-2.5 font-display text-sm font-bold text-[#ff8866] hover:bg-[#FC734D]/25"
-                >
-                  ✏️ Change the Wish (Watch Ad) • Resets to 4 rolls
-                </button>
+                {isRewardedAdsEnabled() ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void showRewardedAd({
+                          placement: 'wish_set',
+                          label: 'Change Lucky Wish',
+                          onAdComplete: () => openWishModal(seat),
+                          onAdError: () => showToast('Watch the full ad to change your Wish.'),
+                        });
+                      }}
+                      className="w-full min-h-[44px] cursor-pointer rounded-xl border border-[#FC734D]/55 bg-[#FC734D]/15 py-2.5 font-display text-sm font-bold text-[#ff8866] hover:bg-[#FC734D]/25"
+                    >
+                      ✏️ Change the Wish (Watch Ad) • Resets to 4 rolls
+                    </button>
 
-                <button
-                  type="button"
-                  id="wish-reroll-gems-btn"
-                  onClick={() => useGemsForWishAction('change', seat)}
-                  className={`w-full min-h-[42px] cursor-pointer rounded-xl border py-2 font-display text-xs font-bold tabular-nums transition ${
-                    canAffordWishGems
-                      ? 'border-[#0297DE]/60 bg-[#0297DE]/20 text-[#38bdf8] hover:bg-[#0297DE]/35'
-                      : 'border-[#0297DE]/25 bg-[#05121d] text-[#94a3b8]'
-                  }`}
-                >
-                  💎 Reroll / Change Wish ({WISH_GEM_COST} 💎 • No Ad)
-                </button>
+                    <button
+                      type="button"
+                      id="wish-reroll-gems-btn"
+                      onClick={() => useGemsForWishAction('change', seat)}
+                      className={`w-full min-h-[42px] cursor-pointer rounded-xl border py-2 font-display text-xs font-bold tabular-nums transition ${
+                        canAffordWishGems
+                          ? 'border-[#0297DE]/60 bg-[#0297DE]/20 text-[#38bdf8] hover:bg-[#0297DE]/35'
+                          : 'border-[#0297DE]/25 bg-[#05121d] text-[#94a3b8]'
+                      }`}
+                    >
+                      💎 Reroll / Change Wish ({WISH_GEM_COST} 💎 • No Ad)
+                    </button>
 
-                <button
-                  type="button"
-                  id="wish-clear-ad-btn"
-                  onClick={() => {
-                    void showRewardedAd({
-                      placement: 'wish_set',
-                      label: 'Clear Lucky Wish',
-                      onAdComplete: () => clearMatchWish(seat),
-                      onAdError: () => showToast('Watch the full ad to clear your Wish.'),
-                    });
-                  }}
-                  className="w-full min-h-[40px] cursor-pointer rounded-xl border border-[#0297DE]/35 bg-[#05121d] py-2 font-display text-xs font-bold text-[#94a3b8] hover:border-[#FC734D]/60 hover:text-[#ff8866]"
-                >
-                  🗑️ Clear Wish (Watch Ad)
-                </button>
+                    <button
+                      type="button"
+                      id="wish-clear-ad-btn"
+                      onClick={() => {
+                        void showRewardedAd({
+                          placement: 'wish_set',
+                          label: 'Clear Lucky Wish',
+                          onAdComplete: () => clearMatchWish(seat),
+                          onAdError: () => showToast('Watch the full ad to clear your Wish.'),
+                        });
+                      }}
+                      className="w-full min-h-[40px] cursor-pointer rounded-xl border border-[#0297DE]/35 bg-[#05121d] py-2 font-display text-xs font-bold text-[#94a3b8] hover:border-[#FC734D]/60 hover:text-[#ff8866]"
+                    >
+                      🗑️ Clear Wish (Watch Ad)
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => openWishModal(seat)}
+                      className="w-full min-h-[44px] cursor-pointer rounded-xl border border-[#FC734D]/55 bg-[#FC734D]/15 py-2.5 font-display text-sm font-bold text-[#ff8866] hover:bg-[#FC734D]/25"
+                    >
+                      ✏️ Change Wish (Free) • Resets to 4 rolls
+                    </button>
+
+                    <button
+                      type="button"
+                      id="wish-clear-ad-btn"
+                      onClick={() => clearMatchWish(seat)}
+                      className="w-full min-h-[40px] cursor-pointer rounded-xl border border-[#0297DE]/35 bg-[#05121d] py-2 font-display text-xs font-bold text-[#94a3b8] hover:border-[#FC734D]/60 hover:text-[#ff8866]"
+                    >
+                      🗑️ Clear Wish (Free)
+                    </button>
+                  </>
+                )}
               </div>
             )}
           </div>
@@ -2634,31 +2862,82 @@ export const Modals: React.FC = () => {
               </div>
             )}
 
-            {/* Per-Player Mute Button for Remote Online Human Players */}
-            {isOnline && isHumanSeat && !isMyProfile && (
-              <button
-                type="button"
-                onClick={() => toggleSeatMute(profileSeatIdx)}
-                className="mirror-glass-btn w-full cursor-pointer rounded-xl py-2 font-display text-xs font-bold text-[#f8fafc]"
-                style={{
-                  background: isSeatLocallyMuted
-                    ? 'rgba(252, 115, 77, 0.35)'
-                    : 'rgba(5, 18, 29, 0.85)',
-                }}
-              >
-                {isSeatLocallyMuted ? '🔊 UNMUTE PLAYER' : '🔇 MUTE PLAYER'}
-              </button>
-            )}
+            {/* Per-Player Mute, Block & Report Controls for Remote Online Human Players */}
+            {isOnline && isHumanSeat && !isMyProfile && (() => {
+              const iBlockedThem = blockedWhisperSeats.includes(profileSeatIdx);
+              const theyBlockedMe =
+                mySeat !== null && (roomSeatBlocks[profileSeatIdx] ?? []).includes(mySeat);
+              const bilateralBlocked = iBlockedThem || theyBlockedMe;
+              return (
+                <div className="space-y-2">
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => toggleSeatMute(profileSeatIdx)}
+                      className="mirror-glass-btn cursor-pointer rounded-xl py-2 font-display text-xs font-bold text-[#f8fafc]"
+                      style={{
+                        background: isSeatLocallyMuted
+                          ? 'rgba(252, 115, 77, 0.35)'
+                          : 'rgba(5, 18, 29, 0.85)',
+                      }}
+                    >
+                      {isSeatLocallyMuted ? '🔊 UNMUTE' : '🔇 MUTE'}
+                    </button>
+                    <button
+                      type="button"
+                      id={`profile-block-seat-${profileSeatIdx}`}
+                      onClick={() =>
+                        iBlockedThem ? unblockPlayerSeat(profileSeatIdx) : blockPlayerSeat(profileSeatIdx)
+                      }
+                      className={`mirror-glass-btn cursor-pointer rounded-xl py-2 font-display text-xs font-bold ${
+                        iBlockedThem
+                          ? 'border-[#FC734D]/75 bg-[#FC734D]/25 text-[#ff8866]'
+                          : 'text-[#f8fafc]'
+                      }`}
+                    >
+                      {iBlockedThem ? '🔓 UNBLOCK' : '🚫 BLOCK'}
+                    </button>
+                    <button
+                      type="button"
+                      id={`profile-report-seat-${profileSeatIdx}`}
+                      onClick={() => openReportModal(profileSeatIdx)}
+                      className="mirror-glass-btn cursor-pointer rounded-xl border-[#FC734D]/55 bg-[#FC734D]/15 py-2 font-display text-xs font-bold text-[#ff8866]"
+                    >
+                      🚩 REPORT
+                    </button>
+                  </div>
+                  {bilateralBlocked && (
+                    <div className="rounded-lg border border-[#FC734D]/45 bg-[#FC734D]/12 px-2.5 py-1.5 text-[11px] font-semibold text-[#ff8866]">
+                      {iBlockedThem
+                        ? 'Player blocked — chat, reactions, voice notes & whispers are hidden both ways.'
+                        : 'Interaction blocked with this seat.'}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             {isOnline && (
-              <button
-                type="button"
-                onClick={handleProfileVoiceRecord}
-                className="mirror-glass-btn w-full cursor-pointer rounded-xl py-2.5 font-display text-sm font-bold text-[#f8fafc]"
-                style={{ background: recordingVoice ? 'rgba(252, 115, 77, 0.78)' : 'rgba(5, 18, 29, 0.85)' }}
-              >
-                {recordingVoice ? '⏹️ STOP & SEND VOICE MSG' : '🎤 VOICE MSG (ALL)'}
-              </button>
+              <div className="space-y-1">
+                <button
+                  type="button"
+                  onClick={handleProfileVoiceRecord}
+                  className="mirror-glass-btn w-full cursor-pointer rounded-xl py-2.5 font-display text-sm font-bold text-[#f8fafc]"
+                  style={{ background: recordingVoice ? 'rgba(252, 115, 77, 0.78)' : 'rgba(5, 18, 29, 0.85)' }}
+                >
+                  {recordingVoice ? '⏹️ STOP & SEND VOICE MSG' : '🎤 VOICE MSG (ALL)'}
+                </button>
+                <div className="flex items-center justify-between px-1 text-[10px] text-[#94a3b8]">
+                  <span>🎙️ Relayed in temporary RAM only — never recorded or stored.</span>
+                  <button
+                    type="button"
+                    onClick={() => openPrivacyModal('profile')}
+                    className="cursor-pointer font-semibold text-[#38bdf8] underline"
+                  >
+                    Data Safety
+                  </button>
+                </div>
+              </div>
             )}
 
             {isOnline && (() => {
@@ -2696,9 +2975,13 @@ export const Modals: React.FC = () => {
             {isOnline && isHumanSeat && !isMyProfile && (() => {
               const incomingFromSeat = incomingWhispers[profileSeatIdx];
               const isRemoteConnected = !!onlineSeats[profileSeatIdx]?.connected;
+              const iBlockedThem = blockedWhisperSeats.includes(profileSeatIdx);
+              const theyBlockedMe =
+                mySeat !== null && (roomSeatBlocks[profileSeatIdx] ?? []).includes(mySeat);
+              const blockedEither = iBlockedThem || theyBlockedMe;
               return (
                 <div className="space-y-2 rounded-2xl border border-[#c026ff]/60 bg-[#05121d]/90 p-3">
-                  {incomingFromSeat && (
+                  {incomingFromSeat && !blockedEither && (
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
@@ -2719,11 +3002,11 @@ export const Modals: React.FC = () => {
 
                   <button
                     type="button"
-                    disabled={!isRemoteConnected}
+                    disabled={!isRemoteConnected || blockedEither}
                     onClick={() => openWhisperModal([profileSeatIdx])}
                     className="w-full cursor-pointer rounded-xl border border-[#c026ff]/70 bg-[#c026ff]/25 py-2.5 font-display text-xs font-bold text-[#f8fafc] hover:bg-[#c026ff]/40 disabled:cursor-not-allowed disabled:opacity-45"
                   >
-                    🤫 Whisper
+                    {blockedEither ? '🚫 Whisper Blocked' : '🤫 Whisper'}
                   </button>
                 </div>
               );
@@ -2755,7 +3038,7 @@ export const Modals: React.FC = () => {
           <div className="text-4xl">⚠️</div>
           <h2 className="royal-modal-title text-xl text-[#FC734D]">CAPTURE OPPORTUNITY!</h2>
           <p className="text-xs font-semibold leading-relaxed text-[#f8fafc]">
-            Compulsory capture rule: if you finish your turn without meeting an available capture on the open track, every non-capturing candidate token returns to base!
+            Compulsory capture rule: if you finish your turn below the required captures, non-capturing candidate token(s) return to base!
           </p>
           <div className="grid grid-cols-2 gap-3">
             <button
@@ -2811,6 +3094,10 @@ export const Modals: React.FC = () => {
                 id="penalty-save-ad-btn"
                 disabled={turnAutoPlay || remainingSaves <= 0}
                 onClick={() => {
+                  if (!isRewardedAdsEnabled()) {
+                    resolvePenaltySave('save');
+                    return;
+                  }
                   void showRewardedAd({
                     placement: 'penalty_save',
                     label: 'Save Yourself from Capture Penalty',
@@ -2820,7 +3107,9 @@ export const Modals: React.FC = () => {
                 }}
                 className="w-full min-h-[48px] cursor-pointer rounded-xl bg-gradient-to-r from-[#FC734D] to-[#ff8866] py-3 font-display text-base font-bold text-[#02070A] shadow-lg transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                🎬 Watch Ad &amp; Save Yourself
+                {isRewardedAdsEnabled()
+                  ? '🎬 Watch Ad & Save Yourself'
+                  : `🛡️ Save Yourself (Free • ${remainingSaves} Left)`}
               </button>
               <button
                 type="button"
@@ -2903,7 +3192,7 @@ export const Modals: React.FC = () => {
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="royal-modal-title text-2xl">🏆 {translate(prefs.language, 'tourney_rules_title')}</h2>
               <span className="dice-silver-badge rounded-md px-2 py-0.5 font-display text-[11px] font-bold tracking-wider uppercase">
-                Coming Soon
+                Coming soon • Casual (Unverified)
               </span>
             </div>
             <button
@@ -2913,6 +3202,9 @@ export const Modals: React.FC = () => {
             >
               ✕
             </button>
+          </div>
+          <div className="rounded-lg border border-[#0297DE]/35 bg-[#05121d]/90 px-3 py-1.5 text-[11px] font-semibold text-[#38bdf8]">
+            Coming soon — Virtual points only (unverified standings). Zero real-money entry, wagering, or cash prizes.
           </div>
           <div className="space-y-2.5 text-xs">
             <div className="frost-box p-3">
@@ -2931,18 +3223,18 @@ export const Modals: React.FC = () => {
               <div className="font-display text-sm font-bold text-[#38bdf8]">
                 {translate(prefs.language, 'm100_title')} / {translate(prefs.language, 'm1000_title')}
               </div>
-              <div className="mt-1 text-[#94a3b8]">Bonus rewards unlocked at 100 &amp; 1,000 lifetime wins.</div>
+              <div className="mt-1 text-[#94a3b8]">Virtual badge milestones unlocked at 100 &amp; 1,000 lifetime wins.</div>
             </div>
           </div>
           <button
             type="button"
             onClick={() => {
-              showToast('🏆 Tournament Mode is Coming Soon!');
+              showToast('🏆 Tournament Mode is Coming soon!');
               close();
             }}
             className="w-full cursor-pointer rounded-xl border border-[#0297DE]/50 bg-[#05121d] py-3 font-display text-base font-bold text-[#38bdf8] hover:bg-[#081f30]"
           >
-            🔒 COMING SOON — STAY TUNED
+            🔒 Coming soon — Stay tuned
           </button>
         </div>
       )}
@@ -2960,6 +3252,10 @@ export const Modals: React.FC = () => {
               type="button"
               id="resume-match-btn"
               onClick={() => {
+                if (!isInterstitialAdsEnabled()) {
+                  resumeLocalMatch();
+                  return;
+                }
                 void showInterstitialAd({
                   placement: 'timer_resume',
                   label: 'Resuming Match',
@@ -2982,12 +3278,15 @@ export const Modals: React.FC = () => {
         </div>
       )}
 
-      {/* 10. Local / VS Bot 1x Save Token Prompt (Disabled Online) */}
-      {activeModal === 'saveToken' && !isOnline && pendingSaveToken && (
+      {/* 10. Local / VS Bot 2x Save Token Prompt (Disabled Online) */}
+      {activeModal === 'saveToken' && !isOnline && pendingSaveToken && (() => {
+        const usedCount = saveTokenUsedThisMatch[pendingSaveToken.victimSeat] ?? 0;
+        const leftCount = Math.max(0, 2 - usedCount);
+        return (
         <div className="royal-modal-card w-full max-w-[410px] space-y-4 text-center">
           <div className="flex items-center justify-between">
             <span className="rounded-lg border border-[#0297DE]/50 bg-[#0297DE]/20 px-2.5 py-1 font-display text-xs font-bold text-[#38bdf8]">
-              1x Match Shield
+              2x Match Shield ({leftCount} left)
             </span>
             <span className="rounded-lg border border-[#FC734D]/60 bg-[#FC734D]/20 px-2.5 py-1 font-display text-xs font-bold tabular-nums text-[#ff8866]">
               ⏳ {pendingSaveToken.secondsLeft}s
@@ -2996,13 +3295,20 @@ export const Modals: React.FC = () => {
           <div className="text-4xl">🛡️</div>
           <h2 className="royal-modal-title text-2xl">SAVE YOUR TOKEN?</h2>
           <p className="text-sm text-[#f8fafc] leading-relaxed">
-            <strong className="text-[#38bdf8]">{pendingSaveToken.victimName}</strong>&apos;s token is about to be captured! Watch a short ad to protect it from returning to base (1x per match).
+            <strong className="text-[#38bdf8]">{pendingSaveToken.victimName}</strong>&apos;s token is about to be captured!{' '}
+            {isRewardedAdsEnabled()
+              ? `Watch a short ad to protect it from returning to base (${leftCount} of 2 left this match).`
+              : `Use a free shield (${leftCount} of 2 left this match) to protect it from returning to base.`}
           </p>
           <div className="grid grid-cols-1 gap-2.5 pt-1">
             <button
               type="button"
               id="save-token-ad-btn"
               onClick={() => {
+                if (!isRewardedAdsEnabled()) {
+                  resolveSaveToken('save');
+                  return;
+                }
                 void showRewardedAd({
                   placement: 'save_token',
                   label: `Save ${pendingSaveToken.victimName}'s Token`,
@@ -3015,7 +3321,7 @@ export const Modals: React.FC = () => {
               }}
               className="w-full min-h-[48px] cursor-pointer rounded-xl bg-gradient-to-r from-[#FC734D] to-[#ff8866] py-3 font-display text-base font-bold text-[#02070A] shadow-lg transition hover:brightness-105"
             >
-              🎬 Save Token (Watch Ad)
+              {isRewardedAdsEnabled() ? `🎬 Save Token (Watch Ad • ${leftCount} left)` : `🛡️ Save Token (Free Shield • ${leftCount} left)`}
             </button>
             <button
               type="button"
@@ -3027,7 +3333,8 @@ export const Modals: React.FC = () => {
             </button>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       <WhisperComposerModal />
     </div>

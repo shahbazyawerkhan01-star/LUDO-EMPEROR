@@ -29,9 +29,15 @@ export const MultiplayerLobbyModal: React.FC = () => {
     roomError,
     gameStarted,
     prefs,
+    blockedWhisperSeats,
+    roomSeatBlocks,
     setActiveModal,
     openWhisperModal,
     toggleSeatMute,
+    blockPlayerSeat,
+    unblockPlayerSeat,
+    openReportModal,
+    openPrivacyModal,
     showToast,
   } = useGameStore();
 
@@ -379,21 +385,27 @@ export const MultiplayerLobbyModal: React.FC = () => {
                 const isHostSeat = idx === hostSeatIndex;
                 const isRemoteHuman = !s?.isAI && mySeat !== idx;
                 const isSeatMuted = prefs.mutedSeats.includes(idx);
+                const isBlockedByMe =
+                  blockedWhisperSeats.includes(idx) ||
+                  (typeof mySeat === 'number' && !!roomSeatBlocks[mySeat]?.includes(idx));
+                const isBlockedBilateral =
+                  isBlockedByMe ||
+                  (typeof mySeat === 'number' && !!roomSeatBlocks[idx]?.includes(mySeat));
                 return (
                   <div
                     key={idx}
-                    className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs ${
+                    className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
                       gameStarted ? 'border-[#0297DE]/40 bg-[#02070A]/65' : 'border-[#0297DE]/30 bg-[#05121d]/75'
                     }`}
                   >
-                    <div className="flex items-center gap-2">
+                    <div className="flex min-w-0 items-center gap-2">
                       <span
-                        className="flex h-6 w-6 items-center justify-center rounded-full border-2 border-white/40 text-xs"
+                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 border-white/40 text-xs"
                         style={{ backgroundColor: s?.color || '#64748b' }}
                       >
                         {s?.icon || '🤴'}
                       </span>
-                      <span className="font-display text-sm font-bold text-[#f8fafc]">
+                      <span className="truncate font-display text-sm font-bold text-[#f8fafc]">
                         {stripSeatTag(s?.name || `Player ${idx + 1}`)}
                       </span>
                       {isHostSeat && (
@@ -406,18 +418,46 @@ export const MultiplayerLobbyModal: React.FC = () => {
                           YOU
                         </span>
                       )}
+                      {isBlockedBilateral && (
+                        <span className="rounded bg-[#FC734D]/25 px-1.5 py-0.5 text-[10px] font-bold text-[#ff8866]">
+                          BLOCKED
+                        </span>
+                      )}
                     </div>
-                    <div className="flex items-center gap-2">
-                      {isRemoteHuman && s?.connected && (
-                        <button
-                          type="button"
-                          onClick={() => toggleSeatMute(idx)}
-                          title={isSeatMuted ? 'Unmute this player' : 'Mute this player'}
-                          className="cursor-pointer rounded-lg border border-[#0297DE]/40 bg-[#02070A]/75 px-2 py-0.5 text-xs text-white hover:border-[#38bdf8]"
-                          style={{ opacity: isSeatMuted ? 0.6 : 1 }}
-                        >
-                          {isSeatMuted ? '🔇' : '🔊'}
-                        </button>
+                    <div className="flex items-center gap-1.5">
+                      {isRemoteHuman && (
+                        <>
+                          {s?.connected && (
+                            <button
+                              type="button"
+                              onClick={() => toggleSeatMute(idx)}
+                              title={isSeatMuted ? 'Unmute this player' : 'Mute this player'}
+                              className="cursor-pointer rounded-lg border border-[#0297DE]/40 bg-[#02070A]/75 px-2 py-0.5 text-xs text-white hover:border-[#38bdf8]"
+                              style={{ opacity: isSeatMuted ? 0.6 : 1 }}
+                            >
+                              {isSeatMuted ? '🔇' : '🔊'}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              isBlockedByMe ? unblockPlayerSeat(idx) : blockPlayerSeat(idx)
+                            }
+                            title={isBlockedByMe ? 'Unblock player' : 'Block player (chat, voice & whispers)'}
+                            className="cursor-pointer rounded-lg border border-[#FC734D]/45 bg-[#02070A]/75 px-2 py-0.5 font-display text-[10px] font-bold text-[#ff8866] hover:border-[#FC734D]"
+                          >
+                            {isBlockedByMe ? 'Unblock' : '🚫 Block'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openReportModal(idx)}
+                            title="Report player"
+                            aria-label={`Report Seat ${idx + 1}`}
+                            className="cursor-pointer rounded-lg border border-[#ffb703]/45 bg-[#02070A]/75 px-2 py-0.5 font-display text-[10px] font-bold text-[#ffb703] hover:border-[#ffb703]"
+                          >
+                            🚩 Report
+                          </button>
+                        </>
                       )}
                       <span
                         className="font-display font-bold"
@@ -479,9 +519,11 @@ export const MultiplayerLobbyModal: React.FC = () => {
                       color: '#ffffff',
                       border: '1px solid rgba(192, 38, 255, 0.45)',
                     }}
-                    title="Hidden: Room cannot see whispers. Transparent: Room sees who whispered without audio."
+                    title="Transparent (Default): Room sees who whispered without audio. Hidden: Room cannot see whispers."
                   >
-                    {secretWhispers ? '🤫 Whispers: Hidden' : '🤫 Whispers: Transparent'}
+                    {secretWhispers
+                      ? '🕶️ Whispers: Hidden'
+                      : '👁️ Whispers: Transparent (Default)'}
                   </button>
                 </div>
 
@@ -544,10 +586,21 @@ export const MultiplayerLobbyModal: React.FC = () => {
                 <span className="font-semibold text-white/90">
                   {secretWhispers
                     ? '🕶️ Hidden Mode (Room cannot see whispers)'
-                    : '👁️ Transparent Mode (Room sees who whispered)'}
+                    : '👁️ Transparent (Default) • Room sees who whispered'}
                 </span>
               </div>
             )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#0297DE]/30 bg-[#05121d]/80 px-3 py-2 text-[11px] text-[#94a3b8]">
+              <span>🎙️ Room voice notes, text chat &amp; whispers use temporary RAM only — never recorded or stored.</span>
+              <button
+                type="button"
+                onClick={() => openPrivacyModal('lobby')}
+                className="cursor-pointer font-bold text-[#38bdf8] underline"
+              >
+                🛡️ Privacy &amp; Data Safety
+              </button>
+            </div>
 
             {/* Live Room Chat */}
             <div className={`space-y-2 rounded-2xl border p-3 ${gameStarted ? 'border-[#0297DE]/45 bg-[#02070A]/65' : 'border-[#0297DE]/30 bg-[#05121d]/75'}`}>

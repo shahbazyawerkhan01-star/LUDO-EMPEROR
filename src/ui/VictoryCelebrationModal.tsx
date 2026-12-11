@@ -17,7 +17,11 @@ import {
 import { getPlayerColor, stripSeatTag } from '../game/rules';
 import { drawFullScreenTokenCelebration, getTokenDisplayBadge } from '../game/tokenCanvasPreview';
 import { multiplayerClient } from '../network/multiplayerClient';
-import { preloadInterstitialAd, showInterstitialAd } from '../sdk/adService';
+import {
+  isInterstitialAdsEnabled,
+  preloadInterstitialAd,
+  showInterstitialAd,
+} from '../sdk/adService';
 import { useGameStore } from '../state/store';
 import { formatOrdinalPosition, PostGameSummary } from './PostGameSummary';
 
@@ -666,7 +670,9 @@ export const VictoryCelebrationModal: React.FC = () => {
     focusSeat !== null ? rankings.find((r) => r.seat === focusSeat) || null : null;
 
   useEffect(() => {
-    void preloadInterstitialAd('replay_restart');
+    if (isInterstitialAdsEnabled()) {
+      void preloadInterstitialAd('replay_restart');
+    }
   }, []);
 
   // Guarantee summary reveal after the ~2.6s PixiJS win celebration completes
@@ -683,6 +689,10 @@ export const VictoryCelebrationModal: React.FC = () => {
   }, [winAnimationCompleted, setWinAnimationCompleted]);
 
   const handlePlayAgain = () => {
+    if (!isInterstitialAdsEnabled()) {
+      startLocalMatch(isTournament);
+      return;
+    }
     void showInterstitialAd({
       placement: 'replay_restart',
       label: 'Preparing Next Match',
@@ -749,7 +759,7 @@ export const VictoryCelebrationModal: React.FC = () => {
                 {winner !== null ? `${winnerTokenBadge.title} • ${winnerName} Wins!` : 'Match Finished!'}
               </div>
               <div className="text-[11px] font-medium text-[#94a3b8]">
-                Full-screen hero victory celebration — preparing leaderboard...
+                Full-screen guardian victory celebration — preparing casual standings (unverified)...
               </div>
             </div>
           </div>

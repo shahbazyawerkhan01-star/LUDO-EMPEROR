@@ -120,7 +120,7 @@ export function createLudoCoreServer(options = {}) {
   const io = new Server(server, {
     cors: { origin: '*' },
     pingInterval: 10000,
-    pingTimeout: 5000,
+    pingTimeout: 15000,
     maxHttpBufferSize: 1e6,
   });
 

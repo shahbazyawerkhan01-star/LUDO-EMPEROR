@@ -1,20 +1,23 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { type NameplateScreenPos } from '../game/ludoScene';
 import {
-  canMovePawn,
   evaluateRivalryState,
-  getFinalOutsideRunnerIdx,
   getLegalMoves,
   getPlayerColor,
   getPlayerProgressPercent,
-  isLoneTokenOnTrack,
   resolveSeatDicePalette,
   shadeRgb,
   stripSeatTag,
 } from '../game/rules';
 import { voiceNoteRecorder } from '../network/audioCapture';
 import { multiplayerClient } from '../network/multiplayerClient';
-import { preloadRewardedAd, showRewardedAd } from '../sdk/adService';
+import {
+  isBannerAdLoaded,
+  isRewardedAdsEnabled,
+  preloadRewardedAd,
+  showRewardedAd,
+  subscribeBannerAdStatus,
+} from '../sdk/adService';
 import { useGameStore } from '../state/store';
 import { translate } from '../i18n';
 
@@ -250,8 +253,12 @@ export const Hud: React.FC<HudProps> = ({
 
   const [isRecording, setIsRecording] = useState(() => voiceNoteRecorder.isRecording());
   const [recentChatNow, setRecentChatNow] = useState(() => Date.now());
+  const [bannerAdReady, setBannerAdReady] = useState(() => isBannerAdLoaded('hud_banner'));
+
+  useEffect(() => subscribeBannerAdStatus(setBannerAdReady), []);
 
   useEffect(() => {
+    if (!isRewardedAdsEnabled()) return;
     void preloadRewardedAd('wish_set');
     void preloadRewardedAd('wish_roll');
     if (!isOnline) {
@@ -345,20 +352,6 @@ export const Hud: React.FC<HudProps> = ({
       ? Math.max(0, Math.min(100, (turnSecondsLeft / timerDuration) * 100))
       : 0;
 
-  const isLone = isLoneTokenOnTrack(pawns, currentPlayer);
-  const finalRunnerIdx = getFinalOutsideRunnerIdx(pawns, currentPlayer);
-  const combinedRunnerIdx = isLone
-    ? (pawns[currentPlayer]?.findIndex((p) => p.status === 'on-path') ?? -1)
-    : finalRunnerIdx;
-  const combinedTotal = movesAvailable.reduce((a, b) => a + b, 0);
-  const canCombinedMove =
-    isMyTurn &&
-    !turnAutoPlay &&
-    hasRolled &&
-    combinedRunnerIdx >= 0 &&
-    movesAvailable.length > 1 &&
-    canMovePawn(pawns, currentPlayer, combinedRunnerIdx, combinedTotal, dice, movesAvailable);
-
   const isDoubleOrLucky = dice[0] === 6 && dice[1] === 6;
 
   const handleRoll = (useWish = false) => {
@@ -374,17 +367,6 @@ export const Hud: React.FC<HudProps> = ({
     () => (hasRolled && !isRolling ? getLegalMoves(pawns, currentPlayer, movesAvailable, dice) : []),
     [hasRolled, isRolling, pawns, currentPlayer, movesAvailable, dice],
   );
-
-  const handleCombinedMove = () => {
-    if (!canCombinedMove || combinedRunnerIdx < 0) return;
-    if (isOnline) {
-      if (useGameStore.getState().attemptOnlineMoveWithCoachCheck(combinedRunnerIdx, combinedTotal, 'combined')) {
-        multiplayerClient.movePawn(combinedRunnerIdx, combinedTotal, 'combined');
-      }
-    } else {
-      useGameStore.getState().handleLocalCombinedMove(currentPlayer, combinedRunnerIdx);
-    }
-  };
 
   const handleToggleVoiceRecord = () => {
     void voiceNoteRecorder.toggle();
@@ -453,17 +435,14 @@ export const Hud: React.FC<HudProps> = ({
         })}
       </div>
 
-      {/* Portrait / Landscape Game Header Logo */}
+      {/* Portrait / Landscape Game Header Title (Text-Only, No Logo Image) */}
       <h1 id="title" aria-label={isTournament ? 'Tournament Ludo 5 Way' : 'Ludo Dethroned 5 Way'}>
-        <span className="hud-logo-frame" aria-hidden="true">
-          <img
-            src="/assets/aistudio/image_2573a872.png"
-            alt=""
-            className="brand-logo-img"
-          />
-        </span>
         <span className="hud-title-tag">
-          {isTournament ? '👑 TOURNAMENT 5 WAY' : 'DETHRONED 5 WAY'}
+          {isTournament ? (
+            <>👑 TOURNAMENT <span className="text-[#FC734D]">LUDO</span> 5 WAY</>
+          ) : (
+            <><span className="text-[#FC734D]">LUDO</span> DETHRONED 5 WAY</>
+          )}
         </span>
       </h1>
 
@@ -652,13 +631,15 @@ export const Hud: React.FC<HudProps> = ({
         </div>
       )}
 
-      {/* Promotional Content Ad Banner (Exact Original Web Sidebar & Mobile Banner) */}
-      <div
-        id="ad-banner"
-        style={{ opacity: hasRolled || isRolling ? 1 : 0.8 }}
-      >
-        Promotional Content Section
-      </div>
+      {(bannerAdReady || isBannerAdLoaded('hud_banner')) && (
+        <div
+          id="ad-banner"
+          aria-label="Advertisements"
+          style={{ opacity: hasRolled || isRolling ? 1 : 0.8 }}
+        >
+          Advertisements
+        </div>
+      )}
 
       {/* Bottom-Left Actions: Lucky Wish + Fullscreen/Ratio Toggle + Quick Chat */}
       <div id="bottom-left-actions">
@@ -707,9 +688,17 @@ export const Hud: React.FC<HudProps> = ({
                 <button
                   id="wish-edit-btn"
                   type="button"
-                  title="Edit or Clear Lucky Wish (Watch Ad)"
+                  title={
+                    isRewardedAdsEnabled()
+                      ? 'Edit or Clear Lucky Wish (Watch Ad)'
+                      : 'Edit or Clear Lucky Wish'
+                  }
                   aria-label="Edit or Clear Lucky Wish"
                   onClick={() => {
+                    if (!isRewardedAdsEnabled()) {
+                      openWishModal(wishSeat);
+                      return;
+                    }
                     void showRewardedAd({
                       placement: 'wish_set',
                       label: 'Change or Clear Lucky Wish',
@@ -750,8 +739,9 @@ export const Hud: React.FC<HudProps> = ({
             <div id="dice-hud">
               {movesAvailable.map((val, idx) => {
                 const singlePlayable = legalMoves.some((m) => m.dieIdx === idx);
-                const playable =
-                  singlePlayable || (canCombinedMove && legalMoves.some((m) => m.dieIdx === 'combined'));
+                const combinedOnlyPlayable =
+                  movesAvailable.length > 1 && legalMoves.some((m) => m.dieIdx === 'combined');
+                const playable = singlePlayable || combinedOnlyPlayable;
                 const selected = movesAvailable.length > 1 && selectedDieIndex === idx;
                 return (
                   <button
@@ -781,25 +771,6 @@ export const Hud: React.FC<HudProps> = ({
                   </button>
                 );
               })}
-              {canCombinedMove && (
-                <button
-                  type="button"
-                  disabled={turnAutoPlay}
-                  onClick={handleCombinedMove}
-                  className="dice-val selected"
-                  style={{
-                    width: 'auto',
-                    padding: '0 12px',
-                    background: activeSeatColor,
-                    borderColor: '#ffffff',
-                    boxShadow: `0 0 22px ${activeSeatColor}cc`,
-                    color: resolveSeatDicePalette(currentPlayer, isTournament, 'classic').pipColor,
-                    fontSize: '15px',
-                  }}
-                >
-                  USE {combinedTotal}
-                </button>
-              )}
             </div>
           );
         }

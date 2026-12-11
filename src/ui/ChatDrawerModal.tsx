@@ -26,11 +26,18 @@ export const ChatDrawerModal: React.FC = () => {
     isTournament,
     secretWhispers,
     chatMessages,
+    onlineSeats,
+    blockedWhisperSeats,
+    roomSeatBlocks,
     setActiveModal,
     openWhisperModal,
     playVoiceNote,
     speakPlayerText,
     triggerReaction,
+    blockPlayerSeat,
+    unblockPlayerSeat,
+    openReportModal,
+    openPrivacyModal,
   } = useGameStore();
 
   const [chatText, setChatText] = useState('');
@@ -93,7 +100,7 @@ export const ChatDrawerModal: React.FC = () => {
               <div className="text-[11px] font-semibold text-[#94a3b8]">
                 {secretWhispers
                   ? '🕶️ Whispers: Hidden Mode'
-                  : '👁️ Whispers: Transparent Mode'}
+                  : '👁️ Whispers: Transparent (Default)'}
               </div>
             )}
           </div>
@@ -117,6 +124,62 @@ export const ChatDrawerModal: React.FC = () => {
             </button>
           </div>
         </div>
+
+        {/* 5-Seat Family-Safe Moderation & RAM-Only Voice Notice */}
+        {isOnline && (
+          <div className="space-y-1.5 rounded-xl border border-[#0297DE]/30 bg-[#05121d]/80 px-2.5 py-2 text-[11px] text-[#94a3b8]">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <span>🎙️ Voice &amp; whispers relay in temporary RAM only — never recorded or stored.</span>
+              <button
+                type="button"
+                onClick={() => openPrivacyModal('chat')}
+                className="cursor-pointer font-bold text-[#38bdf8] underline"
+              >
+                🛡️ Data Safety
+              </button>
+            </div>
+            {[0, 1, 2, 3, 4].some((idx) => {
+              const s = onlineSeats[idx];
+              return s && !s.isAI && idx !== mySeat;
+            }) && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[#0297DE]/20">
+                {[0, 1, 2, 3, 4].map((idx) => {
+                  const s = onlineSeats[idx];
+                  if (!s || s.isAI || idx === mySeat) return null;
+                  const blockedByMe =
+                    blockedWhisperSeats.includes(idx) ||
+                    (typeof mySeat === 'number' && !!roomSeatBlocks[mySeat]?.includes(idx));
+                  return (
+                    <div
+                      key={idx}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#0297DE]/30 bg-[#02070A]/80 px-1.5 py-0.5 text-[10px]"
+                    >
+                      <span className="font-bold text-[#f8fafc]">{stripSeatTag(s.name)}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          blockedByMe ? unblockPlayerSeat(idx) : blockPlayerSeat(idx)
+                        }
+                        className="cursor-pointer font-bold text-[#ff8866] hover:underline"
+                        title={blockedByMe ? 'Unblock player' : 'Block player'}
+                      >
+                        {blockedByMe ? 'Unblock' : '🚫'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openReportModal(idx)}
+                        className="cursor-pointer font-bold text-[#ffb703] hover:underline"
+                        title={`Report ${stripSeatTag(s.name)}`}
+                      >
+                        🚩
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Scrollable Chat / Whisper / Voice Log */}
         {isOnline && (
@@ -184,21 +247,45 @@ export const ChatDrawerModal: React.FC = () => {
                   );
                 }
 
+                const isRemoteHumanMsg = isOnline && m.seatIndex !== mySeat && !onlineSeats[m.seatIndex]?.isAI;
+
                 return (
-                  <div key={m.id} className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-bold" style={{ color: seatColor }}>
-                      {cleanSender}:
-                    </span>
-                    {m.audioData ? (
-                      <button
-                        type="button"
-                        onClick={() => playVoiceNote(m.id)}
-                        className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#2ecc71]/60 bg-[#27ae60]/30 px-2 py-0.5 text-[11px] font-bold text-white hover:bg-[#27ae60]/55"
-                      >
-                        ▶ {m.duration || 2}s
-                      </button>
-                    ) : (
-                      <span className="text-white">{m.text}</span>
+                  <div key={m.id} className="flex flex-wrap items-center justify-between gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-bold" style={{ color: seatColor }}>
+                        {cleanSender}:
+                      </span>
+                      {m.audioData ? (
+                        <button
+                          type="button"
+                          onClick={() => playVoiceNote(m.id)}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#2ecc71]/60 bg-[#27ae60]/30 px-2 py-0.5 text-[11px] font-bold text-white hover:bg-[#27ae60]/55"
+                        >
+                          ▶ {m.duration || 2}s
+                        </button>
+                      ) : (
+                        <span className="text-white">{m.text}</span>
+                      )}
+                    </div>
+                    {isRemoteHumanMsg && (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => blockPlayerSeat(m.seatIndex)}
+                          className="cursor-pointer text-[10px] text-[#ff8866] opacity-75 hover:opacity-100"
+                          title={`Block ${cleanSender}`}
+                        >
+                          🚫
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openReportModal(m.seatIndex)}
+                          className="cursor-pointer text-[10px] text-[#ffb703] opacity-75 hover:opacity-100"
+                          title={`Report ${cleanSender}`}
+                        >
+                          🚩
+                        </button>
+                      </div>
                     )}
                   </div>
                 );

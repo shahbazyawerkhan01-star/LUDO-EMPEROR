@@ -1471,7 +1471,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
               <span style="font-size: 12px; color: rgba(255,255,255,0.6); font-family: 'Inter';">🌐</span>
               <select id="guide-language-select" class="settings-select" style="min-width: 80px; height: 30px; padding: 0 5px;"></select>
           </div>
-          <h2 id="guide-main-title">Quick Start for Ludo King Pros</h2>
+          <h2 id="guide-main-title">Quick Start &amp; 5-Way Rules</h2>
           <div id="tutorial-slider"></div>
           <div class="tutorial-nav">
               <button class="nav-btn" id="tutorial-prev">←</button>
@@ -2636,7 +2636,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
                 insufficient_funds: 'Insufficient funds ($1) for:', wait_players: 'WAITING FOR PLAYERS',
                 lucky_wish: 'Lucky Wish ✨', choose_two: 'Choose two numbers. (6, 6) not allowed!',
                 confirm_wish: 'CONFIRM WISH', set_lucky_wish: 'SET LUCKY WISH ✨',
-                guide_title: 'Quick Start for Ludo King Pros', dual_dice_title: 'Dual Dice Strategy',
+                guide_title: 'Quick Start & 5-Way Rules', dual_dice_title: 'Dual Dice Strategy',
                 dual_dice_desc: 'Roll two dice every turn! Tap a die result to select it, then tap a pawn to move. You can use both dice on one pawn or split them between two.',
                 five_player_title: '5-Player Chaos', five_player_desc: 'Pentagonal board with 5 wings! More rivals means more strategy.',
                 double_six_title: 'Double-Six Power', double_six_desc: 'No 3-six limit here! Keep rolling as long as you hit those sixes.',

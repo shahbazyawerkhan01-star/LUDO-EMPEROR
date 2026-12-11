@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { LudoScene, type NameplateScreenPos } from '../game/ludoScene';
 import { sfx } from '../game/sfx';
 import { multiplayerClient } from '../network/multiplayerClient';
-import { resolvePawnTapMove } from '../game/rules';
+import { canMovePawn, resolvePawnTapMove } from '../game/rules';
 import { normalizeCameraTiltDeg, runSdk } from '../sdk/runSdk';
 import { useGameStore } from '../state/store';
 import { Hud } from './Hud';
@@ -204,7 +204,8 @@ export const App: React.FC = () => {
         st.setActiveModal('lobby');
       } else {
         const savedWish = runSdk.getOnlineWish();
-        multiplayerClient.joinRoom(code, existingName, savedWish, true).then((ok) => {
+        const savedWishSet = runSdk.getOnlineWishSet();
+        multiplayerClient.joinRoom(code, existingName, savedWish, true, savedWishSet).then((ok) => {
           if (!ok) {
             const st = useGameStore.getState();
             st.setPendingInviteCode(code);
@@ -264,6 +265,11 @@ export const App: React.FC = () => {
         if (chosen) {
           if (st.attemptOnlineMoveWithCoachCheck(pawnIdx, chosen.steps, chosen.dieIdx)) {
             multiplayerClient.movePawn(pawnIdx, chosen.steps, chosen.dieIdx);
+          }
+        } else if (st.movesAvailable.length >= 2 && pawn.status === 'on-path') {
+          const total = st.movesAvailable.reduce((a, b) => a + Number(b), 0);
+          if (canMovePawn(st.pawns, pIdx, pawnIdx, total, st.dice, st.movesAvailable)) {
+            st.showToast(`Double-click token to move total (${total})!`);
           }
         }
       },

@@ -12,40 +12,102 @@
 
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
-const SUPABASE_URL = process.env.SUPABASE_URL || '';
-const SUPABASE_SERVICE_ROLE_KEY =
-  process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY || '';
+const SUPABASE_URL = (process.env.SUPABASE_URL || '').trim();
+const SUPABASE_SERVICE_ROLE_KEY = (
+  process.env.SUPABASE_SERVICE_ROLE_KEY ||
+  process.env.SUPABASE_SERVICE_KEY ||
+  ''
+).trim();
+
+function isValidHttpUrl(raw: string): boolean {
+  if (!raw) return false;
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
 
 let supabaseClient: SupabaseClient<any, 'game4'> | null = null;
 
 if (SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY) {
-  try {
-    supabaseClient = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
-      auth: {
-        persistSession: false,
-        autoRefreshToken: false,
-      },
-      db: {
-        schema: 'game4',
-      },
-    });
-    console.log('[SupabaseRecords] Initialized 5-player records layer for schema game4.');
-  } catch (err) {
-    console.error('[SupabaseRecords] Initialization error:', (err as Error).message);
+  if (!isValidHttpUrl(SUPABASE_URL)) {
+    console.log('[SupabaseRecords] Invalid SUPABASE_URL format; running in local dry-run mode.');
+  } else {
+    try {
+      supabaseClient = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
+        auth: {
+          persistSession: false,
+          autoRefreshToken: false,
+        },
+        db: {
+          schema: 'game4',
+        },
+      });
+      console.log('[SupabaseRecords] Initialized 5-player records layer for schema game4.');
+    } catch {
+      console.log('[SupabaseRecords] Records client disabled; running in local dry-run mode.');
+    }
   }
 } else {
   console.log('[SupabaseRecords] Records layer in dry-run mode (environment keys not configured).');
 }
 
+const BASE_OFFLINE_BACKOFF_MS = 60_000;
+const MAX_OFFLINE_BACKOFF_MS = 15 * 60_000;
 let unreachableUntil = 0;
+let consecutiveNetworkFailures = 0;
+let offlineNoticeLogged = false;
 
-function isNetworkError(errOrMsg: unknown): boolean {
-  const errObj = errOrMsg as { message?: string; code?: string; cause?: { code?: string } } | null;
+export function isSupabaseNetworkError(errOrMsg: unknown): boolean {
+  const errObj = errOrMsg as {
+    name?: string;
+    message?: string;
+    details?: string;
+    hint?: string;
+    code?: string;
+    cause?: { name?: string; message?: string; code?: string };
+  } | null;
   const msg =
     typeof errOrMsg === 'string'
       ? errOrMsg
-      : `${errObj?.message || ''} ${errObj?.cause?.code || ''} ${errObj?.code || ''}`;
-  return /fetch failed|ENOTFOUND|ECONNREFUSED|EAI_AGAIN|ETIMEDOUT|UND_ERR_CONNECT_TIMEOUT|network/i.test(msg);
+      : [
+          errObj?.name,
+          errObj?.message,
+          errObj?.details,
+          errObj?.hint,
+          errObj?.code,
+          errObj?.cause?.name,
+          errObj?.cause?.message,
+          errObj?.cause?.code,
+        ]
+          .filter(Boolean)
+          .join(' ');
+  return /fetch failed|failed to fetch|ENOTFOUND|ECONNREFUSED|ECONNRESET|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN|ETIMEDOUT|UND_ERR_|socket hang up|AbortError|Operation timed out|network/i.test(
+    msg,
+  );
+}
+
+function tripNetworkBackoff(): void {
+  consecutiveNetworkFailures = Math.min(consecutiveNetworkFailures + 1, 5);
+  const backoffMs = Math.min(
+    MAX_OFFLINE_BACKOFF_MS,
+    BASE_OFFLINE_BACKOFF_MS * Math.pow(2, consecutiveNetworkFailures - 1),
+  );
+  unreachableUntil = Date.now() + backoffMs;
+  if (!offlineNoticeLogged) {
+    offlineNoticeLogged = true;
+    console.log(
+      '[SupabaseRecords] Persistence endpoint unavailable; continuing in local memory mode (match unaffected).',
+    );
+  }
+}
+
+function resetNetworkBackoff(): void {
+  unreachableUntil = 0;
+  consecutiveNetworkFailures = 0;
+  offlineNoticeLogged = false;
 }
 
 async function withRetry<T>(
@@ -71,21 +133,16 @@ async function withRetry<T>(
 
       const result = await Promise.race([opFn(), timeoutPromise]);
       if (timerId) clearTimeout(timerId);
+      resetNetworkBackoff();
       return { success: true, data: result };
     } catch (err) {
       if (timerId) clearTimeout(timerId);
       lastError = err as Error;
-      if (isNetworkError(err)) {
-        const wasOffline = Date.now() < unreachableUntil;
-        unreachableUntil = Date.now() + 60000;
-        if (!wasOffline) {
-          console.log(
-            `[SupabaseRecords] Records endpoint unreachable (${lastError.message}); skipping persistence (match unaffected).`,
-          );
-        }
+      if (isSupabaseNetworkError(err)) {
+        tripNetworkBackoff();
         return { success: false, error: lastError };
       }
-      console.warn(`[SupabaseRecords] Attempt ${attempt}/${maxRetries + 1} for "${operationName}" failed: ${lastError.message}`);
+      console.warn(`[SupabaseRecords] Attempt ${attempt}/${maxRetries + 1} for "${operationName}" skipped: ${lastError?.message || 'unknown reason'}`);
       if (attempt <= maxRetries) {
         await new Promise((r) => setTimeout(r, 600 * attempt));
       }
@@ -207,7 +264,7 @@ export async function getOrCreatePlayerWallet(
 ): Promise<PlayerWallet> {
   const cleanName = displayName.trim() || 'Player';
   const fallback: PlayerWallet = { id: playerId, display_name: cleanName, balance: 5, matches_won: 0 };
-  if (!supabaseClient || !playerId) return fallback;
+  if (!supabaseClient || !playerId || Date.now() < unreachableUntil) return fallback;
 
   const res = await withRetry(`getOrCreatePlayerWallet(${playerId})`, async () => {
     const { data: existing, error: selErr } = await supabaseClient!
@@ -255,17 +312,22 @@ export async function deductTournamentEntryFee(
   playerIds: Array<{ id: string; displayName: string }>,
   fee = 1,
 ): Promise<{ ok: boolean; insufficientPlayerId?: string }> {
-  if (!supabaseClient || fee <= 0) return { ok: true };
+  if (!supabaseClient || fee <= 0 || Date.now() < unreachableUntil) return { ok: true };
 
+  const wallets: PlayerWallet[] = [];
   for (const p of playerIds) {
     const wallet = await getOrCreatePlayerWallet(p.id, p.displayName);
+    if (Date.now() < unreachableUntil) return { ok: true };
     if (wallet.balance < fee) {
       return { ok: false, insufficientPlayerId: p.id };
     }
+    wallets.push(wallet);
   }
 
-  for (const p of playerIds) {
-    const wallet = await getOrCreatePlayerWallet(p.id, p.displayName);
+  for (let i = 0; i < playerIds.length; i++) {
+    if (Date.now() < unreachableUntil) return { ok: true };
+    const p = playerIds[i];
+    const wallet = wallets[i];
     const nextBalance = Math.max(0, wallet.balance - fee);
     await withRetry(`deductEntryFee(${p.id})`, async () => {
       const { error } = await supabaseClient!
@@ -286,9 +348,11 @@ export async function settleTournamentMatch(
   winnerName: string,
   reward = 2,
 ): Promise<PlayerWallet | null> {
-  if (!supabaseClient || !winnerId) return null;
+  if (!supabaseClient || !winnerId || Date.now() < unreachableUntil) return null;
 
   const wallet = await getOrCreatePlayerWallet(winnerId, winnerName);
+  if (Date.now() < unreachableUntil) return null;
+
   const nextWins = wallet.matches_won + 1;
   let nextBalance = wallet.balance + reward;
   if (nextWins === 100) nextBalance += 100;
@@ -352,7 +416,7 @@ export async function recordMatchStart({
           .upsert(playerRows, { onConflict: 'id', ignoreDuplicates: false });
 
         if (playerErr) {
-          if (isNetworkError(playerErr)) throw new Error(playerErr.message || 'fetch failed');
+          if (isSupabaseNetworkError(playerErr)) throw playerErr;
           console.warn('[SupabaseRecords] Warning upserting game4.players:', playerErr.message);
         }
       }
@@ -375,7 +439,11 @@ export async function recordMatchStart({
       return matchData?.id;
     });
   })().catch((err) => {
-    console.log('[SupabaseRecords] Non-blocking recordMatchStart notice:', (err as Error).message);
+    if (isSupabaseNetworkError(err)) {
+      tripNetworkBackoff();
+      return;
+    }
+    console.log('[SupabaseRecords] Non-blocking recordMatchStart notice:', (err as Error)?.message || 'skipped');
   });
 }
 
@@ -486,20 +554,30 @@ export async function recordMatchEnd({
       return true;
     });
   })().catch((err) => {
-    console.error('[SupabaseRecords] Unhandled error in recordMatchEnd background task:', (err as Error).message);
+    if (isSupabaseNetworkError(err)) {
+      tripNetworkBackoff();
+      return;
+    }
+    console.warn('[SupabaseRecords] Non-blocking recordMatchEnd notice:', (err as Error)?.message || 'skipped');
   });
 }
 
 export async function verifySupabaseToken(token: string) {
-  if (!supabaseClient || !token) return null;
+  if (!supabaseClient || !token || Date.now() < unreachableUntil) return null;
   try {
     const {
       data: { user },
       error,
     } = await supabaseClient.auth.getUser(token);
-    if (error || !user) return null;
+    if (error) {
+      if (isSupabaseNetworkError(error)) tripNetworkBackoff();
+      return null;
+    }
+    if (!user) return null;
+    resetNetworkBackoff();
     return user;
-  } catch {
+  } catch (err) {
+    if (isSupabaseNetworkError(err)) tripNetworkBackoff();
     return null;
   }
 }

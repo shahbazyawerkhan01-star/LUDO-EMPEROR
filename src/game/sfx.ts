@@ -24,7 +24,7 @@ export const STATIC_AUDIO_FILES: Record<string, string> = {
 
 export const MUSIC_TRACKS: MusicTrackOption[] = [
   { id: 'none', label: 'None (Off)' },
-  { id: 'heroic-cinema', label: '🦸 Superhero Orchestra' },
+  { id: 'heroic-cinema', label: '🦸 Epic Arena Orchestra' },
   { id: 'bgm_classic_ludo', label: 'Classic Ludo', url: '/audio/bgm-classic-ludo.mp3' },
   { id: 'bgm_royal_ambience', label: 'Royal Ambience', url: '/audio/bgm-royal-ambience.mp3' },
   { id: 'bgm_modern_beats', label: 'Modern Chill', url: '/audio/bgm-modern-beats.mp3' },
@@ -966,7 +966,7 @@ class SfxManager {
         break;
       }
       case 'hero_cap': {
-        // Heroic boot stride + metallic vibranium shield chime accent on step 0
+        // Heroic boot stride + metallic alloy shield chime accent on step 0
         this.playToneEnv(ctx, 'triangle', now, 0.045 * durScale, 210, 88, vol * 0.8);
         if (stepIndex === 0) {
           this.playToneEnv(ctx, 'sine', now, 0.09, 1180, 1140, vol * 0.65);
@@ -982,13 +982,13 @@ class SfxManager {
         break;
       }
       case 'hero_hulk': {
-        // Heavy seismic green smash leap/stomp
+        // Heavy seismic jade leap/stomp
         this.playToneEnv(ctx, 'sine', now, 0.095 * durScale, 128, 40, vol * 1.0);
         this.playNoiseEnv(ctx, now, 0.065 * durScale, 'lowpass', 460, 140, 1.1, vol * 0.85);
         break;
       }
       case 'hero_spidey': {
-        // Snappy thwip web-line + agile acrobatic flip whoosh
+        // Snappy tether snap + agile acrobatic flip whoosh
         if (stepIndex % 2 === 0) {
           this.playNoiseEnv(ctx, now, 0.036 * durScale, 'bandpass', 2800, 5200, 3.0, vol * 0.85);
           this.playToneEnv(ctx, 'triangle', now, 0.032 * durScale, 920, 480, vol * 0.55);
@@ -998,33 +998,33 @@ class SfxManager {
         break;
       }
       case 'hero_panther': {
-        // Vibranium kinetic hum + crisp stealth claw slice
+        // Kinetic energy hum + crisp stealth claw slice
         this.playNoiseEnv(ctx, now, 0.042 * durScale, 'bandpass', 2400, 4400, 2.6, vol * 0.78);
         this.playToneEnv(ctx, 'sine', now, 0.055 * durScale, 420, 220, vol * 0.62);
         break;
       }
       case 'hero_widow': {
-        // Sleek tactical stride + electric Widow's Bite spark
+        // Sleek tactical stride + electric baton spark
         this.playNoiseEnv(ctx, now, 0.035 * durScale, 'highpass', 2400, 3600, 2.4, vol * 0.65);
         this.playToneEnv(ctx, 'sawtooth', now, 0.038 * durScale, 1320, 880, vol * 0.45);
         break;
       }
       case 'hero_strange': {
-        // Crystalline golden Eldritch mandala chime
+        // Crystalline golden rune mandala chime
         const f = stepIndex % 2 === 0 ? 1046.5 : 1318.5;
         this.playToneEnv(ctx, 'sine', now, 0.08 * durScale, f, f * 1.04, vol * 0.68);
         this.playToneEnv(ctx, 'triangle', now + 0.01, 0.06 * durScale, f * 1.5, f * 1.52, vol * 0.32);
         break;
       }
       case 'hero_scarlet': {
-        // Crimson Chaos Magic harmonic swell
+        // Crimson starlight harmonic swell
         const f = isGirl ? 622.25 : 493.88;
         this.playToneEnv(ctx, 'sine', now, 0.078 * durScale, f, f * 1.12, vol * 0.66);
         this.playNoiseEnv(ctx, now, 0.055 * durScale, 'bandpass', 1100, 1900, 2.2, vol * 0.35);
         break;
       }
       case 'hero_wolverine': {
-        // Sharp metallic SNIKT blade tap + feral rush
+        // Sharp metallic alloy blade tap + feral rush
         this.playToneEnv(ctx, 'triangle', now, 0.045 * durScale, 1950, 2450, vol * 0.68);
         this.playNoiseEnv(ctx, now, 0.042 * durScale, 'bandpass', 2200, 4200, 2.8, vol * 0.76);
         break;
@@ -1139,56 +1139,56 @@ class SfxManager {
       }
       case 'hero_iron': {
         this.playHeroOrchestralStinger(ctx, vol * 0.68, 'action', 293.66);
-        // Charging whine into twin plasma repulsor blast
+        // Charging whine into twin plasma thruster blast
         this.playToneEnv(ctx, 'sine', now, 0.14, 420, 1680, vol * 0.82);
         this.playNoiseEnv(ctx, now + 0.1, 0.16, 'bandpass', 1400, 3400, 1.8, vol * 0.92);
         break;
       }
       case 'hero_cap': {
         this.playHeroOrchestralStinger(ctx, vol * 0.72, 'action', 261.63);
-        // Resonant vibranium shield ricochet ring
+        // Resonant alloy shield ricochet ring
         this.playToneEnv(ctx, 'triangle', now, 0.22, 1240, 1180, vol * 0.85);
         this.playToneEnv(ctx, 'sine', now + 0.04, 0.18, 620, 590, vol * 0.62);
         break;
       }
       case 'hero_thor': {
         this.playHeroOrchestralStinger(ctx, vol * 0.78, 'action', 220.0);
-        // Mjolnir thunder strike
+        // Storm hammer thunder strike
         this.playNoiseEnv(ctx, now, 0.2, 'bandpass', 1800, 420, 1.4, vol * 0.95);
         this.playToneEnv(ctx, 'sawtooth', now, 0.24, 180, 48, vol * 0.85);
         break;
       }
       case 'hero_hulk': {
         this.playHeroOrchestralStinger(ctx, vol * 0.76, 'action', 196.0);
-        // Colossal Hulk Smash impact
+        // Colossal seismic slam impact
         this.playToneEnv(ctx, 'sine', now, 0.28, 145, 36, vol * 1.0);
         this.playNoiseEnv(ctx, now, 0.18, 'lowpass', 720, 150, 1.0, vol * 0.92);
         break;
       }
       case 'hero_spidey': {
         this.playHeroOrchestralStinger(ctx, vol * 0.62, 'action', 329.63);
-        // Twin web-shooter thwip + zip
+        // Twin energy grapple snap + zip
         this.playNoiseEnv(ctx, now, 0.07, 'bandpass', 2600, 5200, 2.8, vol * 0.95);
         this.playToneEnv(ctx, 'triangle', now + 0.05, 0.12, 760, 1180, vol * 0.68);
         break;
       }
       case 'hero_panther': {
         this.playHeroOrchestralStinger(ctx, vol * 0.7, 'action', 246.94);
-        // Kinetic vibranium pulse boom
+        // Kinetic energy pulse boom
         this.playToneEnv(ctx, 'sine', now, 0.2, 320, 95, vol * 0.88);
         this.playNoiseEnv(ctx, now + 0.03, 0.11, 'bandpass', 2200, 4400, 2.4, vol * 0.82);
         break;
       }
       case 'hero_widow': {
         this.playHeroOrchestralStinger(ctx, vol * 0.64, 'action', 349.23);
-        // Widow's Bite electric snap
+        // Electro-baton snap
         this.playToneEnv(ctx, 'sawtooth', now, 0.14, 1560, 740, vol * 0.72);
         this.playNoiseEnv(ctx, now, 0.1, 'highpass', 2800, 5200, 2.6, vol * 0.84);
         break;
       }
       case 'hero_strange': {
         this.playHeroOrchestralStinger(ctx, vol * 0.66, 'action', 293.66);
-        // Mystical Eldritch mandala chord
+        // Mystical rune mandala chord
         [783.99, 987.77, 1318.51].forEach((f, i) => {
           this.playToneEnv(ctx, 'sine', now + i * 0.045, 0.22, f, f * 1.02, vol * 0.65);
         });
@@ -1196,7 +1196,7 @@ class SfxManager {
       }
       case 'hero_scarlet': {
         this.playHeroOrchestralStinger(ctx, vol * 0.68, 'action', 261.63);
-        // Chaos Magic resonance swell
+        // Starlight resonance swell
         [523.25, 659.25, 830.61].forEach((f, i) => {
           this.playToneEnv(ctx, 'triangle', now + i * 0.04, 0.22, f * 0.96, f * 1.05, vol * 0.62);
         });
@@ -1204,7 +1204,7 @@ class SfxManager {
       }
       case 'hero_wolverine': {
         this.playHeroOrchestralStinger(ctx, vol * 0.7, 'action', 220.0);
-        // Signature metallic SNIKT!
+        // Signature metallic alloy slash!
         this.playToneEnv(ctx, 'triangle', now, 0.12, 1850, 2950, vol * 0.86);
         this.playToneEnv(ctx, 'sine', now + 0.03, 0.14, 2400, 3200, vol * 0.65);
         this.playNoiseEnv(ctx, now, 0.09, 'highpass', 3200, 5600, 3.0, vol * 0.78);
@@ -1812,7 +1812,7 @@ class SfxManager {
     const t0 = ctx.currentTime;
 
     if (charId && isMarvelHeroCharacter(charId)) {
-      // Grand Superhero Orchestra Victory Brass + Timpani Fanfare + Hero Signature Stinger
+      // Grand Epic Arena Orchestra Victory Brass + Timpani Fanfare + Guardian Signature Stinger
       this.playHeroOrchestralStinger(ctx, baseVol * 1.15, 'victory', 293.66);
       const heroBrass: Array<{ f: number; delay: number; dur: number; gain: number }> = [
         { f: 293.66, delay: 0.0, dur: 0.24, gain: baseVol * 0.65 }, // D4

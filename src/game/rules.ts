@@ -64,10 +64,19 @@ export interface PairCaptureCandidate {
 
 export interface CaptureObligation {
   requiredCaptures: 0 | 1 | 2;
+  capturableTokens: number;
   singleCaptures: CaptureCandidate[];
   combinedCaptures: CaptureCandidate[];
   pairCaptures: PairCaptureCandidate[];
   candidatePawns: number[];
+}
+
+export interface MidTurnCaptureUpdate {
+  nextOb: CaptureObligation;
+  requiredCaptures: 0 | 1 | 2;
+  candidatePawns: number[];
+  midTurnMissedCandidates: number[];
+  pendingSecondCapturePawns: number[];
 }
 
 export interface MoveOption {
@@ -648,27 +657,63 @@ export function canMovePawn(
   const path = getPawnPath(pIdx);
   const numSteps = Number(steps);
   if (Number.isNaN(numSteps) || numSteps <= 0) return false;
-  if (pawn.status === 'home') return numSteps === 6;
-  if (pawn.status === 'finished') return false;
-  if (pawn.pos + numSteps >= path.length) return false;
+  if (pawn.status === 'home') {
+    if (numSteps !== 6) return false;
+  } else if (pawn.status === 'finished') {
+    return false;
+  } else if (pawn.pos + numSteps >= path.length) {
+    return false;
+  }
 
-  // Full-Total Entry Rule:
-  // 1) A lone active runner on track can only enter coloured home path (>=64) or Centre Home (69)
-  //    using the full remaining/combined dice total.
-  // 2) Entering coloured home path (>=64) or Centre Home (69) is also blocked with unspent dice
-  //    if it would win the match immediately (all other 3 pawns already >=64) OR if no other pawn
-  //    can legally use the remaining die.
-  const targetPos = pawn.pos + numSteps;
-  const entersColoredPath = pawn.pos < COLORED_PATH_START_POS && targetPos >= COLORED_PATH_START_POS;
-  const entersHome = targetPos === path.length - 1;
-  if (entersColoredPath || entersHome) {
-    const availableTotal = movesAvailable.length > 0
-      ? movesAvailable.reduce((a, b) => a + Number(b), 0)
-      : (dice.length > 0 ? dice.reduce((a, b) => a + Number(b), 0) : numSteps);
-    if (availableTotal > numSteps) {
-      if (isLoneTokenOnTrack(pawns, pIdx)) {
+  const availableTotal = movesAvailable.length > 0
+    ? movesAvailable.reduce((a, b) => a + Number(b), 0)
+    : (dice.length > 0 ? dice.reduce((a, b) => a + Number(b), 0) : numSteps);
+
+  // Universal Complete-Roll ("Poora-Total") Rule (1, 2, 3, or 4 tokens):
+  // Whenever both dice remain unused (movesAvailable.length === 2) and a single-die move is tested
+  // (availableTotal > numSteps), simulate that move and require at least one legal move for the
+  // remaining die (on any active token, the moved token itself, or a Base token deploying on 6).
+  // If no sequence can spend both dice, single-die moves are illegal and the turn passes cleanly.
+  if (
+    movesAvailable.length === 2 &&
+    availableTotal > numSteps
+  ) {
+    const simPawns = pawns.map((row) => row.map((p) => ({ ...p })));
+    const simPawn = simPawns[pIdx][pawnIdx];
+    if (simPawn.status === 'home') {
+      simPawn.status = 'on-path';
+      simPawn.pos = 0;
+    } else {
+      simPawn.pos += numSteps;
+      if (simPawn.pos === path.length - 1) {
+        simPawn.status = 'finished';
+      }
+    }
+    const remainingDice = [...movesAvailable];
+    const spentIdx = remainingDice.findIndex((s) => Number(s) === numSteps);
+    if (spentIdx >= 0) {
+      remainingDice.splice(spentIdx, 1);
+    }
+    if (remainingDice.length > 0) {
+      const remStep = Number(remainingDice[0]);
+      const hasFollowUp = simPawns[pIdx].some((_, idx) =>
+        canMovePawn(simPawns, pIdx, idx, remStep, dice, remainingDice),
+      );
+      if (!hasFollowUp) {
         return false;
       }
+    }
+  }
+
+  // Full-Total Entry Rule:
+  // Entering coloured home path (>=64) or Centre Home (69) is blocked with unspent dice
+  // if all other 3 pawns are already safe/finished (othersAllSafeHome) OR if no other pawn
+  // can legally use the remaining die (such as a Base pawn deploying on 6).
+  if (pawn.status === 'on-path') {
+    const targetPos = pawn.pos + numSteps;
+    const entersColoredPath = pawn.pos < COLORED_PATH_START_POS && targetPos >= COLORED_PATH_START_POS;
+    const entersHome = targetPos === path.length - 1;
+    if ((entersColoredPath || entersHome) && availableTotal > numSteps) {
       const playerPawns = pawns[pIdx] || [];
       const othersAllSafeHome = playerPawns.every((op, idx) => idx === pawnIdx || isPawnSafeHome(op));
       if (othersAllSafeHome) {
@@ -685,16 +730,16 @@ export function canMovePawn(
 export function shouldPromptGulChoice(
   pawns: PawnState[][],
   pIdx: number,
-  steps: number,
-  dieIdx: number | 'combined',
-  dice: number[],
+  _steps?: number,
+  _dieIdx?: number | 'combined',
+  _dice?: number[],
 ): boolean {
-  // Only ask Gul/Pass when there is a single active runner on track (outer or coloured path)
-  // AND it reaches Centre Home using the full combined dice roll.
+  // Always ask Gul/Pass whenever exactly 1 active token is on track ("lone token"),
+  // EXCEPT when finishing this final token wins the match (other 3 already finished).
   if (!isLoneTokenOnTrack(pawns, pIdx)) return false;
-  if (dieIdx === 'combined') return true;
-  const fullRollTotal = dice.reduce((a, b) => a + Number(b), 0);
-  return fullRollTotal > 0 && Number(steps) === fullRollTotal;
+  const playerPawns = pawns[pIdx] || [];
+  const finishedCount = playerPawns.filter((p) => p.status === 'finished').length;
+  return finishedCount < 3;
 }
 
 export function resolvePawnTapMove(
@@ -704,7 +749,7 @@ export function resolvePawnTapMove(
   movesAvailable: number[],
   dice: number[],
   selectedDieIndex: number | null,
-  userSelectedDie = false,
+  _userSelectedDie = false,
 ): { dieIdx: number | 'combined'; steps: number } | null {
   const pawn = pawns[pIdx]?.[pawnIdx];
   if (!pawn) return null;
@@ -717,36 +762,19 @@ export function resolvePawnTapMove(
     return null;
   }
 
-  const isLone = isLoneTokenOnTrack(pawns, pIdx);
-  const finalRunnerIdx = getFinalOutsideRunnerIdx(pawns, pIdx);
-  const total = movesAvailable.reduce((a, b) => a + Number(b), 0);
-  const canCombined =
-    (isLone || pawnIdx === finalRunnerIdx) &&
-    movesAvailable.length > 1 &&
-    canMovePawn(pawns, pIdx, pawnIdx, total, dice, movesAvailable);
-
+  // Single tap strictly resolves single-die moves; combined totals require a double-click.
   const canSelected =
     selectedDieIndex !== null &&
     movesAvailable[selectedDieIndex] !== undefined &&
     canMovePawn(pawns, pIdx, pawnIdx, movesAvailable[selectedDieIndex], dice, movesAvailable);
 
-  const fallbackIdx = movesAvailable.findIndex((s) =>
-    canMovePawn(pawns, pIdx, pawnIdx, s, dice, movesAvailable),
-  );
-
-  const hasHomeDeploySix =
-    movesAvailable.includes(6) && (pawns[pIdx] || []).some((p) => p.status === 'home');
-  const combinedReachesGoal = pawn.pos + total >= COLORED_PATH_START_POS;
-
-  if (canCombined && !userSelectedDie && (combinedReachesGoal || !hasHomeDeploySix)) {
-    return { dieIdx: 'combined', steps: total };
-  }
   if (canSelected && selectedDieIndex !== null) {
     return { dieIdx: selectedDieIndex, steps: movesAvailable[selectedDieIndex] };
   }
-  if (canCombined) {
-    return { dieIdx: 'combined', steps: total };
-  }
+
+  const fallbackIdx = movesAvailable.findIndex((s) =>
+    canMovePawn(pawns, pIdx, pawnIdx, s, dice, movesAvailable),
+  );
   if (fallbackIdx >= 0) {
     return { dieIdx: fallbackIdx, steps: movesAvailable[fallbackIdx] };
   }
@@ -767,11 +795,13 @@ export function canAnyPawnMove(
   }
   if (movesAvailable.length > 1) {
     const combined = movesAvailable.reduce((a, b) => a + Number(b), 0);
-    const runnerIdx = isLoneTokenOnTrack(pawns, pIdx)
-      ? pawns[pIdx].findIndex((p) => p.status === 'on-path')
-      : getFinalOutsideRunnerIdx(pawns, pIdx);
-    if (runnerIdx >= 0 && canMovePawn(pawns, pIdx, runnerIdx, combined, dice, movesAvailable)) {
-      return true;
+    for (let i = 0; i < 4; i++) {
+      if (
+        pawns[pIdx]?.[i]?.status === 'on-path' &&
+        canMovePawn(pawns, pIdx, i, combined, dice, movesAvailable)
+      ) {
+        return true;
+      }
     }
   }
   return false;
@@ -794,14 +824,42 @@ export function getLegalMoves(
   }
   if (movesAvailable.length > 1) {
     const combined = movesAvailable.reduce((a, b) => a + Number(b), 0);
-    const runnerIdx = isLoneTokenOnTrack(pawns, pIdx)
-      ? pawns[pIdx].findIndex((p) => p.status === 'on-path')
-      : getFinalOutsideRunnerIdx(pawns, pIdx);
-    if (runnerIdx >= 0 && canMovePawn(pawns, pIdx, runnerIdx, combined, dice, movesAvailable)) {
-      options.push({ pawnIdx: runnerIdx, dieIdx: 'combined', steps: combined });
+    for (let pawnIdx = 0; pawnIdx < 4; pawnIdx++) {
+      if (
+        pawns[pIdx]?.[pawnIdx]?.status === 'on-path' &&
+        canMovePawn(pawns, pIdx, pawnIdx, combined, dice, movesAvailable)
+      ) {
+        options.push({ pawnIdx, dieIdx: 'combined', steps: combined });
+      }
     }
   }
   return options;
+}
+
+/**
+ * Pair-based stack capture resolution:
+ * - Every 2 same-colour tokens form 1 protected Pair.
+ * - 1 Pair (2 tokens): safe from 1 attacker; requires >= 2 attackers to capture.
+ * - 3 tokens (1 Pair + 1 extra single): 1 attacker captures ONLY the exposed 3rd token (leaving the Pair intact);
+ *   >= 2 attackers capture all 3 tokens (the exposed token + the Pair).
+ * - 4 tokens (2 Pairs): safe from 1–3 attackers; requires 2 pairs (4 attackers) to capture.
+ */
+export function getCapturableVictimIndices(
+  matchingIndices: number[],
+  attackerCount: number,
+): number[] {
+  const defenderCount = matchingIndices.length;
+  if (defenderCount <= 0 || attackerCount <= 0) return [];
+  if (attackerCount >= defenderCount) return [...matchingIndices];
+  if (defenderCount % 2 === 1) {
+    if (attackerCount === 1) {
+      return [matchingIndices[defenderCount - 1]];
+    }
+    if (attackerCount >= 2) {
+      return [...matchingIndices];
+    }
+  }
+  return [];
 }
 
 function checkCaptureAtPos(
@@ -828,20 +886,22 @@ function checkCaptureAtPos(
   for (let oIdx = 0; oIdx < 5; oIdx++) {
     if (oIdx === pIdx) continue;
     const otherPath = getPawnPath(oIdx);
-    let otherCount = 0;
-    let capPawnIdx = -1;
-    let capPawnPos = -1;
+    const matchingIndices: number[] = [];
     pawns[oIdx].forEach((op, opI) => {
       if (op.status !== 'on-path') return;
       const sp = otherPath[op.pos];
       if (sp && sp.arm === targetSpace.arm && sp.c === targetSpace.c && sp.r === targetSpace.r) {
-        otherCount++;
-        capPawnIdx = opI;
-        capPawnPos = op.pos;
+        matchingIndices.push(opI);
       }
     });
-    if (otherCount > 0 && myCount >= otherCount) {
-      return { targetPlayer: oIdx, targetPawn: capPawnIdx, targetPos: capPawnPos };
+    const capturable = getCapturableVictimIndices(matchingIndices, myCount);
+    if (capturable.length > 0) {
+      const capPawnIdx = capturable[0];
+      return {
+        targetPlayer: oIdx,
+        targetPawn: capPawnIdx,
+        targetPos: pawns[oIdx][capPawnIdx].pos,
+      };
     }
   }
   return null;
@@ -974,7 +1034,10 @@ export function getPossiblePairCaptures(
               otherCount++;
             }
           }
-          if (otherCount > 0 && pairCount >= otherCount && singleCount < otherCount) {
+          const dummyMatches = Array.from({ length: otherCount }, (_, i) => i);
+          const singleVictimsCount = getCapturableVictimIndices(dummyMatches, singleCount).length;
+          const pairVictimsCount = getCapturableVictimIndices(dummyMatches, pairCount).length;
+          if (otherCount > 0 && pairVictimsCount > singleVictimsCount) {
             results.push({
               pawnIndices: [pawnA, pawnB],
               diceIndices: [idxA, idxB],
@@ -990,6 +1053,49 @@ export function getPossiblePairCaptures(
   return results;
 }
 
+function getEnemyVictimsAtSquare(
+  pawns: PawnState[][],
+  pIdx: number,
+  targetPos: number,
+  myCountOverride?: number,
+  movingPawnIdx = -1,
+): Array<{ playerIdx: number; pawnIdx: number }> {
+  const path = getPawnPath(pIdx);
+  if (targetPos < 0 || targetPos >= path.length) return [];
+  const targetSpace = path[targetPos];
+  if (!targetSpace || isSafeSpace(targetSpace)) return [];
+
+  let myCount = myCountOverride ?? 1;
+  if (myCountOverride === undefined) {
+    pawns[pIdx].forEach((p, i) => {
+      if (i === movingPawnIdx || p.status !== 'on-path') return;
+      const sp = path[p.pos];
+      if (sp && sp.arm === targetSpace.arm && sp.c === targetSpace.c && sp.r === targetSpace.r) {
+        myCount++;
+      }
+    });
+  }
+
+  const victims: Array<{ playerIdx: number; pawnIdx: number }> = [];
+  for (let oIdx = 0; oIdx < 5; oIdx++) {
+    if (oIdx === pIdx) continue;
+    const otherPath = getPawnPath(oIdx);
+    const matchingIndices: number[] = [];
+    pawns[oIdx].forEach((op, opI) => {
+      if (op.status !== 'on-path') return;
+      const sp = otherPath[op.pos];
+      if (sp && sp.arm === targetSpace.arm && sp.c === targetSpace.c && sp.r === targetSpace.r) {
+        matchingIndices.push(opI);
+      }
+    });
+    const capturable = getCapturableVictimIndices(matchingIndices, myCount);
+    for (const opI of capturable) {
+      victims.push({ playerIdx: oIdx, pawnIdx: opI });
+    }
+  }
+  return victims;
+}
+
 export function evaluateCaptureObligation(
   pawns: PawnState[][],
   pIdx: number,
@@ -1002,46 +1108,262 @@ export function evaluateCaptureObligation(
   const pairCaptures = getPossiblePairCaptures(pawns, pIdx, availableMoves, dice);
 
   const candidateSet = new Set<number>();
-  for (const c of singleCaptures) candidateSet.add(c.pawnIdx);
-  for (const c of combinedCaptures) candidateSet.add(c.pawnIdx);
+  const capturableTokenKeys = new Set<string>();
+  const path = getPawnPath(pIdx);
+
+  for (const c of singleCaptures) {
+    candidateSet.add(c.pawnIdx);
+    const mv = availableMoves[c.diceIndices[0]];
+    const victims = previewMoveCapturedVictims(pawns, pIdx, c.pawnIdx, mv, dice, availableMoves);
+    for (const v of victims) {
+      capturableTokenKeys.add(`${v.playerIdx}:${v.pawnIdx}`);
+    }
+  }
+
+  for (const c of combinedCaptures) {
+    candidateSet.add(c.pawnIdx);
+    const pawn = pawns[pIdx]?.[c.pawnIdx];
+    if (!pawn || pawn.status === 'finished') continue;
+    const [firstIdx, secondIdx] = c.diceIndices;
+    const pos1 = pawn.status === 'home' ? 0 : pawn.pos + availableMoves[firstIdx];
+    const finalPos = pos1 + availableMoves[secondIdx];
+    if (finalPos >= 0 && finalPos < path.length) {
+      const victims = getEnemyVictimsAtSquare(pawns, pIdx, finalPos, undefined, c.pawnIdx);
+      for (const v of victims) {
+        capturableTokenKeys.add(`${v.playerIdx}:${v.pawnIdx}`);
+      }
+    }
+  }
+
   for (const pc of pairCaptures) {
     candidateSet.add(pc.pawnIndices[0]);
     candidateSet.add(pc.pawnIndices[1]);
+    let alreadyFriendlyAtTarget = 0;
+    for (let k = 0; k < 4; k++) {
+      if (k === pc.pawnIndices[0] || k === pc.pawnIndices[1]) continue;
+      const pk = pawns[pIdx]?.[k];
+      if (pk && pk.status === 'on-path' && pk.pos === pc.targetPos) {
+        alreadyFriendlyAtTarget++;
+      }
+    }
+    const pairCount = alreadyFriendlyAtTarget + 2;
+    const victims = getEnemyVictimsAtSquare(pawns, pIdx, pc.targetPos, pairCount);
+    for (const v of victims) {
+      capturableTokenKeys.add(`${v.playerIdx}:${v.pawnIdx}`);
+    }
   }
 
-  let requiredCaptures: 0 | 1 | 2 = 0;
-
-  if (availableMoves.length === 2 && singleCaptures.length > 0) {
+  const capturableTokens = capturableTokenKeys.size;
+  let canPlayTwoSeparateCaptures = false;
+  if (availableMoves.length === 2 && singleCaptures.length > 0 && capturableTokens >= 2) {
     for (const sc of singleCaptures) {
       const dieIdx1 = sc.diceIndices[0];
       const steps1 = availableMoves[dieIdx1];
       const simPawns = pawns.map((row) => row.map((p) => ({ ...p })));
       const simStats = createInitialPlayerStats();
       const out1 = executePawnMove(simPawns, simStats, pIdx, sc.pawnIdx, steps1, dice, availableMoves);
-      if (out1.moved && out1.capturedVictims.length > 0) {
+      if (out1.moved && out1.capturedVictims.length > 0 && !out1.wonMatch) {
         const remMoves = [availableMoves[1 - dieIdx1]];
         const remCaps = getPossibleCaptures(simPawns, pIdx, remMoves, dice);
         if (remCaps.length > 0) {
-          requiredCaptures = 2;
+          canPlayTwoSeparateCaptures = true;
           break;
         }
       }
     }
   }
 
-  if (
-    requiredCaptures === 0 &&
-    (singleCaptures.length > 0 || combinedCaptures.length > 0 || pairCaptures.length > 0)
-  ) {
+  let requiredCaptures: 0 | 1 | 2 = 0;
+  if (capturableTokens === 0) {
+    requiredCaptures = 0;
+  } else if (capturableTokens >= 2 && canPlayTwoSeparateCaptures) {
+    requiredCaptures = 2;
+  } else {
     requiredCaptures = 1;
   }
 
   return {
     requiredCaptures,
+    capturableTokens,
     singleCaptures,
     combinedCaptures,
     pairCaptures,
     candidatePawns: Array.from(candidateSet).sort((a, b) => a - b),
+  };
+}
+
+export const MAX_NO_MOVE_DOUBLE6_REROLLS = 3;
+
+export interface TurnRollOutcome {
+  finalDice: [number, number];
+  lucky7Applied: boolean;
+  movesAvailable: number[];
+  hasMoves: boolean;
+  obligation: CaptureObligation;
+  extraTurnEarned: boolean;
+  extraTurnReason: ExtraTurnReason;
+  nextNoMoveDouble6Streak: number;
+  cappedDouble6Loop: boolean;
+}
+
+export function evaluateTurnRollOutcome(
+  pawns: PawnState[][],
+  pIdx: number,
+  rawDice: [number, number],
+  noMoveDouble6Streak = 0,
+  preEvaluatedLucky7Applied?: boolean,
+): TurnRollOutcome {
+  const lucky7Applied =
+    preEvaluatedLucky7Applied !== undefined
+      ? preEvaluatedLucky7Applied
+      : applyLucky7IfEligible(pawns, pIdx, rawDice, false).applied;
+  const finalDice: [number, number] =
+    preEvaluatedLucky7Applied !== undefined
+      ? rawDice
+      : lucky7Applied
+        ? [6, 6]
+        : rawDice;
+  const moves = [finalDice[0], finalDice[1]];
+  const hasMoves = canAnyPawnMove(pawns, pIdx, moves, finalDice);
+  const obligation: CaptureObligation = hasMoves
+    ? evaluateCaptureObligation(pawns, pIdx, moves, finalDice)
+    : {
+        requiredCaptures: 0,
+        capturableTokens: 0,
+        singleCaptures: [],
+        combinedCaptures: [],
+        pairCaptures: [],
+        candidatePawns: [],
+      };
+
+  const isDouble6 = finalDice[0] === 6 && finalDice[1] === 6;
+  let extraTurnEarned = isDouble6 || lucky7Applied;
+  let extraTurnReason: ExtraTurnReason = lucky7Applied
+    ? 'lucky7'
+    : isDouble6
+      ? 'double6'
+      : null;
+  let nextNoMoveDouble6Streak = 0;
+  let cappedDouble6Loop = false;
+
+  if (!hasMoves && isDouble6) {
+    const streak = noMoveDouble6Streak + 1;
+    if (streak >= MAX_NO_MOVE_DOUBLE6_REROLLS) {
+      extraTurnEarned = false;
+      extraTurnReason = null;
+      nextNoMoveDouble6Streak = 0;
+      cappedDouble6Loop = true;
+    } else {
+      extraTurnEarned = true;
+      extraTurnReason = lucky7Applied ? 'lucky7' : 'double6';
+      nextNoMoveDouble6Streak = streak;
+    }
+  }
+
+  return {
+    finalDice,
+    lucky7Applied,
+    movesAvailable: hasMoves ? moves : [],
+    hasMoves,
+    obligation,
+    extraTurnEarned,
+    extraTurnReason,
+    nextNoMoveDouble6Streak,
+    cappedDouble6Loop,
+  };
+}
+
+export function evaluateRemainingSecondCaptureCandidates(
+  requiredCaptures: 0 | 1 | 2,
+  pawns: PawnState[][],
+  pIdx: number,
+  nextMoves: number[],
+  dice: number[],
+  capturesMade: number,
+): number[] {
+  if (requiredCaptures < 2 || capturesMade <= 0 || capturesMade >= requiredCaptures) return [];
+  if (!nextMoves || nextMoves.length !== 1) return [];
+  const remOb = evaluateCaptureObligation(pawns, pIdx, nextMoves, dice);
+  return remOb.candidatePawns;
+}
+
+export function resolveMidTurnCaptureUpdate(
+  nextPawns: PawnState[][],
+  pIdx: number,
+  nextMoves: number[],
+  dice: number[],
+  prevRequiredCaptures: 0 | 1 | 2,
+  capturesMade: number,
+  prevCandidatePawns: number[],
+  prevMidTurnMissed: number[],
+  turnStartSingleCaptures: CaptureCandidate[],
+): MidTurnCaptureUpdate {
+  const nextOb = evaluateCaptureObligation(nextPawns, pIdx, nextMoves, dice);
+  if (nextOb.requiredCaptures === 0 || nextMoves.length === 0) {
+    return {
+      nextOb,
+      requiredCaptures: prevRequiredCaptures,
+      candidatePawns: [...prevCandidatePawns],
+      midTurnMissedCandidates: [...prevMidTurnMissed],
+      pendingSecondCapturePawns: [],
+    };
+  }
+
+  const remStep = nextMoves[0];
+  const newlyOpenedCandidates: number[] = [];
+  for (const nc of nextOb.singleCaptures) {
+    const existedForOtherDie = turnStartSingleCaptures.some((sc) => {
+      const scStep = dice[sc.diceIndices[0]];
+      return (
+        scStep === remStep &&
+        sc.pawnIdx === nc.pawnIdx &&
+        sc.targetPlayer === nc.targetPlayer &&
+        sc.targetPos === nc.targetPos
+      );
+    });
+    if (!existedForOtherDie && !newlyOpenedCandidates.includes(nc.pawnIdx)) {
+      newlyOpenedCandidates.push(nc.pawnIdx);
+    }
+  }
+
+  let requiredCaptures = prevRequiredCaptures;
+  const candidatePawns = [...prevCandidatePawns];
+  let midTurnMissedCandidates = [...prevMidTurnMissed];
+
+  if (newlyOpenedCandidates.length > 0) {
+    requiredCaptures = Math.max(requiredCaptures, Math.min(2, capturesMade + 1)) as 0 | 1 | 2;
+  }
+
+  const pendingSecondCapturePawns = evaluateRemainingSecondCaptureCandidates(
+    requiredCaptures,
+    nextPawns,
+    pIdx,
+    nextMoves,
+    dice,
+    capturesMade,
+  );
+
+  if (capturesMade === 0 && requiredCaptures > 0) {
+    const pool = newlyOpenedCandidates.length > 0 ? newlyOpenedCandidates : nextOb.candidatePawns;
+    for (const cp of pool) {
+      if (!candidatePawns.includes(cp)) candidatePawns.push(cp);
+    }
+  } else if (capturesMade > 0 && requiredCaptures > capturesMade) {
+    const pool =
+      pendingSecondCapturePawns.length > 0
+        ? pendingSecondCapturePawns
+        : newlyOpenedCandidates.length > 0 && prevRequiredCaptures < requiredCaptures
+          ? newlyOpenedCandidates
+          : nextOb.candidatePawns;
+    midTurnMissedCandidates = Array.from(new Set(pool));
+  }
+
+  return {
+    nextOb,
+    requiredCaptures,
+    candidatePawns,
+    midTurnMissedCandidates,
+    pendingSecondCapturePawns,
   };
 }
 
@@ -1075,23 +1397,32 @@ export function checkCompulsoryCapturePenalties(
   turnStartCandidatePawns: number[],
   missedMidTurnCandidatePawns: number[] = [],
   capturingPawnIndices: number[] = [],
+  pendingSecondCapturePawns: number[] = [],
 ): number[] {
   if (requiredCaptures === 0 || capturesMadeThisTurn >= requiredCaptures) return [];
 
   let offendingPool: number[];
   if (capturesMadeThisTurn === 0) {
     offendingPool = Array.from(new Set(turnStartCandidatePawns));
+  } else if (requiredCaptures >= 2 && pendingSecondCapturePawns.length > 0) {
+    offendingPool = Array.from(new Set(pendingSecondCapturePawns));
   } else if (missedMidTurnCandidatePawns.length > 0) {
     offendingPool = Array.from(new Set(missedMidTurnCandidatePawns));
   } else {
     const capSet = new Set(capturingPawnIndices);
-    offendingPool = Array.from(new Set(turnStartCandidatePawns.filter((idx) => !capSet.has(idx))));
+    const nonCap = turnStartCandidatePawns.filter((idx) => !capSet.has(idx));
+    offendingPool =
+      nonCap.length > 0
+        ? Array.from(new Set(nonCap))
+        : Array.from(new Set(turnStartCandidatePawns));
   }
+
+  offendingPool.sort((a, b) => a - b);
 
   const penalized: number[] = [];
   for (const pawnIdx of offendingPool) {
     const pawn = pawns[pIdx]?.[pawnIdx];
-    if (pawn && pawn.status === 'on-path') {
+    if (pawn && pawn.status === 'on-path' && pawn.pos >= 0 && pawn.pos < CENTER_HOME_POS) {
       pawn.status = 'home';
       pawn.pos = -1;
       if (playerStats[pIdx]) {
@@ -1189,27 +1520,24 @@ export function executePawnMove(
         if (otherPIdx === pIdx) continue;
         if (protectedSeats?.has(otherPIdx)) continue;
         const otherPath = getPawnPath(otherPIdx);
-        let otherCount = 0;
-        pawns[otherPIdx].forEach((op) => {
+        const matchingIndices: number[] = [];
+        pawns[otherPIdx].forEach((op, opIdx) => {
           if (op.status !== 'on-path') return;
           const sp = otherPath[op.pos];
           if (sp && sp.arm === currentSpace.arm && sp.c === currentSpace.c && sp.r === currentSpace.r) {
-            otherCount++;
+            matchingIndices.push(opIdx);
           }
         });
 
-        if (otherCount > 0 && myCount >= otherCount) {
-          pawns[otherPIdx].forEach((op, opIdx) => {
-            if (op.status !== 'on-path') return;
-            const sp = otherPath[op.pos];
-            if (sp && sp.arm === currentSpace.arm && sp.c === currentSpace.c && sp.r === currentSpace.r) {
-              op.status = 'home';
-              op.pos = -1;
-              capturedVictims.push({ playerIdx: otherPIdx, pawnIdx: opIdx });
-              if (playerStats[pIdx]) playerStats[pIdx].captures_made++;
-              if (playerStats[otherPIdx]) playerStats[otherPIdx].times_captured++;
-            }
-          });
+        const capturableIndices = getCapturableVictimIndices(matchingIndices, myCount);
+        for (const opIdx of capturableIndices) {
+          const op = pawns[otherPIdx][opIdx];
+          if (!op) continue;
+          op.status = 'home';
+          op.pos = -1;
+          capturedVictims.push({ playerIdx: otherPIdx, pawnIdx: opIdx });
+          if (playerStats[pIdx]) playerStats[pIdx].captures_made++;
+          if (playerStats[otherPIdx]) playerStats[otherPIdx].times_captured++;
         }
       }
     }
@@ -1222,6 +1550,168 @@ export function executePawnMove(
     capturedVictims,
     wonMatch,
   };
+}
+
+export interface ContestedStackNode {
+  arm: number;
+  c: number;
+  r: number;
+}
+
+export interface AbandonedStackVictim {
+  playerIdx: number;
+  pawnIdx: number;
+  capturedBySeat: number;
+}
+
+export function getContestedStackNodeAtPos(
+  pawns: PawnState[][],
+  pIdx: number,
+  pos: number,
+): ContestedStackNode | null {
+  const path = getPawnPath(pIdx);
+  if (pos < 0 || pos >= path.length) return null;
+  const node = path[pos];
+  if (!node || isSafeSpace(node)) return null;
+
+  let myCount = 0;
+  for (const p of pawns[pIdx] || []) {
+    if (p.status !== 'on-path') continue;
+    const sp = path[p.pos];
+    if (sp && !sp.isHome && sp.arm === node.arm && sp.c === node.c && sp.r === node.r) {
+      myCount++;
+    }
+  }
+  if (myCount < 2) return null;
+
+  for (let oIdx = 0; oIdx < 5; oIdx++) {
+    if (oIdx === pIdx) continue;
+    const oPath = getPawnPath(oIdx);
+    for (const op of pawns[oIdx] || []) {
+      if (op.status !== 'on-path') continue;
+      const sp = oPath[op.pos];
+      if (sp && !sp.isHome && sp.arm === node.arm && sp.c === node.c && sp.r === node.r) {
+        return { arm: node.arm, c: node.c, r: node.r };
+      }
+    }
+  }
+  return null;
+}
+
+export function mergeContestedStackNode(
+  existing: ContestedStackNode[],
+  node: ContestedStackNode | null,
+): ContestedStackNode[] {
+  if (!node) return existing;
+  if (existing.some((n) => n.arm === node.arm && n.c === node.c && n.r === node.r)) {
+    return existing;
+  }
+  return [...existing, node];
+}
+
+function canAnyTokenOnNodeMove(
+  pawns: PawnState[][],
+  pIdx: number,
+  node: ContestedStackNode,
+  movesAvailable: number[],
+  dice: number[],
+): boolean {
+  if (!movesAvailable || movesAvailable.length === 0) return false;
+  const path = getPawnPath(pIdx);
+  const combinedTotal = movesAvailable.reduce((a, b) => a + Number(b), 0);
+  for (let i = 0; i < 4; i++) {
+    const p = pawns[pIdx]?.[i];
+    if (!p || p.status !== 'on-path') continue;
+    const sp = path[p.pos];
+    if (!sp || sp.isHome || sp.arm !== node.arm || sp.c !== node.c || sp.r !== node.r) continue;
+    if (movesAvailable.some((s) => canMovePawn(pawns, pIdx, i, s, dice, movesAvailable))) {
+      return true;
+    }
+    if (
+      movesAvailable.length > 1 &&
+      canMovePawn(pawns, pIdx, i, combinedTotal, dice, movesAvailable)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Resolves auto-captures when a player leaves a contested stack (a pair/stack that an enemy
+ * was sitting on) exposed—for instance by moving 1 token away via combined total or spending
+ * the second die elsewhere. Per rules, this auto-capture grants NO bonus turn and NO capture
+ * credit to the stationary enemy because it happened during the abandoning player's turn.
+ */
+export function resolveAbandonedStackCaptures(
+  pawns: PawnState[][],
+  pIdx: number,
+  contestedNodes: ContestedStackNode[],
+  forceAll = false,
+  movesAvailable: number[] = [],
+  dice: number[] = [],
+): { captured: AbandonedStackVictim[]; remainingNodes: ContestedStackNode[] } {
+  if (!contestedNodes || contestedNodes.length === 0) {
+    return { captured: [], remainingNodes: [] };
+  }
+
+  const path = getPawnPath(pIdx);
+  const captured: AbandonedStackVictim[] = [];
+  const remainingNodes: ContestedStackNode[] = [];
+
+  for (const node of contestedNodes) {
+    const friendlyIndices: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      const p = pawns[pIdx]?.[i];
+      if (!p || p.status !== 'on-path') continue;
+      const sp = path[p.pos];
+      if (sp && !sp.isHome && sp.arm === node.arm && sp.c === node.c && sp.r === node.r) {
+        friendlyIndices.push(i);
+      }
+    }
+    if (friendlyIndices.length === 0) continue;
+
+    let strongestEnemySeat = -1;
+    let strongestEnemyCount = 0;
+    for (let oIdx = 0; oIdx < 5; oIdx++) {
+      if (oIdx === pIdx) continue;
+      const oPath = getPawnPath(oIdx);
+      let count = 0;
+      for (const op of pawns[oIdx] || []) {
+        if (op.status !== 'on-path') continue;
+        const sp = oPath[op.pos];
+        if (sp && !sp.isHome && sp.arm === node.arm && sp.c === node.c && sp.r === node.r) {
+          count++;
+        }
+      }
+      if (count > strongestEnemyCount) {
+        strongestEnemyCount = count;
+        strongestEnemySeat = oIdx;
+      }
+    }
+    if (strongestEnemySeat === -1 || strongestEnemyCount === 0) continue;
+
+    if (
+      !forceAll &&
+      movesAvailable.length > 0 &&
+      canAnyTokenOnNodeMove(pawns, pIdx, node, movesAvailable, dice)
+    ) {
+      remainingNodes.push(node);
+      continue;
+    }
+
+    const victims = getCapturableVictimIndices(friendlyIndices, strongestEnemyCount);
+    for (const fIdx of victims) {
+      const target = pawns[pIdx]?.[fIdx];
+      if (target && target.status === 'on-path') {
+        target.status = 'home';
+        target.pos = -1;
+        captured.push({ playerIdx: pIdx, pawnIdx: fIdx, capturedBySeat: strongestEnemySeat });
+      }
+    }
+  }
+
+  return { captured, remainingNodes };
 }
 
 export function previewMoveCapturedVictims(
@@ -1353,9 +1843,18 @@ export function decrementSeatGrudge(grudges: (GrudgeEntry | null)[], seatIdx: nu
   }
 }
 
+export interface AdaptiveAiScoringModifiers {
+  ambushWeight?: number;
+  safetyWeight?: number;
+  exposurePenalty?: number;
+  roadblockBonus?: number;
+  sprintBonus?: number;
+}
+
 export interface AIMoveRivalryOptions {
   personality?: string;
   grudgeTargetIdx?: number | null;
+  adaptiveModifiers?: AdaptiveAiScoringModifiers | null;
 }
 
 export function getMatchLeader(pawns: PawnState[][], excludePIdx: number): { leaderIdx: number; score: number } {
@@ -1400,12 +1899,24 @@ export function evaluateRivalryState(
   }
   const leaderPct = Math.round(top.pct);
   const runnerUpPct = second ? Math.round(second.pct) : 0;
+
+  // Sole-Leader tie guard: tied #1/#2 progress stays normal with no Heat/Dethrone target
+  if (second && leaderPct === runnerUpPct) {
+    return {
+      leaderIdx: -1,
+      leaderPct,
+      runnerUpPct,
+      leadMargin: 0,
+      tier: 'normal',
+    };
+  }
+
   const leadMargin = Math.max(0, leaderPct - runnerUpPct);
 
   let tier: RivalryTier = 'normal';
-  if (leaderPct >= 75 || (leaderPct >= 45 && leadMargin >= 20)) {
+  if (leaderPct >= 78 || (leaderPct >= 55 && leadMargin >= 22)) {
     tier = 'dethrone';
-  } else if (leaderPct >= 55 || (leaderPct >= 30 && leadMargin >= 12)) {
+  } else if (leaderPct >= 58 || (leaderPct >= 35 && leadMargin >= 15)) {
     tier = 'heat';
   }
 
@@ -1584,6 +2095,15 @@ export function pickBestAIMove(
   const myPath = getPawnPath(pIdx);
   const leaderMult = dethroneActive ? 1.55 : heatActive ? 1.25 : isRival ? 1.2 : 1.0;
 
+  const clampMod = (val: number | undefined, min: number, max: number): number =>
+    typeof val === 'number' && Number.isFinite(val) ? Math.max(min, Math.min(max, Math.round(val))) : 0;
+  const rawMod = options?.adaptiveModifiers;
+  const ambushMod = clampMod(rawMod?.ambushWeight, -35, 45);
+  const safetyMod = clampMod(rawMod?.safetyWeight, -30, 45);
+  const exposureMod = clampMod(rawMod?.exposurePenalty, -25, 45);
+  const roadblockMod = clampMod(rawMod?.roadblockBonus, -20, 40);
+  const sprintMod = clampMod(rawMod?.sprintBonus, -15, 25);
+
   const scored = legalMoves.map((m) => {
     const pawn = pawns[pIdx][m.pawnIdx];
     let score = 0;
@@ -1610,14 +2130,14 @@ export function pickBestAIMove(
     const friendlyCountAtNew =
       newSpace && !newSpace.isHome ? countSameColorAtNode(pawns, pIdx, newSpace, m.pawnIdx) : 0;
 
-    // Safe star shelter
+    // Safe star shelter (bounded device-only adaptive tactical weight)
     if (newSpace && !newSpace.isHome && landingOnSafe) {
-      score += 80;
+      score += 80 + safetyMod;
     }
 
     // 2-Token Stack Shield + Roadblock against the Leader's front path
     if (newSpace && !newSpace.isHome && !landingOnSafe && friendlyCountAtNew >= 1) {
-      score += isStrategist || isRideOrDie ? 90 : 55;
+      score += (isStrategist || isRideOrDie ? 90 : 55) + Math.round(safetyMod * 0.65);
       if (targetLeaderIdx !== -1 && pawns[targetLeaderIdx]) {
         const leaderPath = getPawnPath(targetLeaderIdx);
         let blocksLeaderPath = false;
@@ -1635,7 +2155,7 @@ export function pickBestAIMove(
           if (blocksLeaderPath) break;
         }
         if (blocksLeaderPath) {
-          score += (dethroneActive ? 145 : heatActive ? 105 : 70) + (isStrategist ? 45 : 0);
+          score += (dethroneActive ? 145 : heatActive ? 105 : 70) + (isStrategist ? 45 : 0) + roadblockMod;
         }
       }
     }
@@ -1653,7 +2173,7 @@ export function pickBestAIMove(
             const strikeSpace = myPath[strikePos];
             if (strikeSpace && strikeSpace.arm === lpSpace.arm && strikeSpace.c === lpSpace.c && strikeSpace.r === lpSpace.r) {
               const lateLeaderBonus = isStrategist && lp.pos >= 48 ? 110 : 0;
-              score += Math.round((260 + lp.pos) * leaderMult) + lateLeaderBonus;
+              score += Math.round((260 + lp.pos) * leaderMult) + lateLeaderBonus + ambushMod;
             }
           }
         }
@@ -1672,7 +2192,7 @@ export function pickBestAIMove(
           if (strikePos < myPath.length) {
             const strikeSpace = myPath[strikePos];
             if (strikeSpace && strikeSpace.arm === gpSpace.arm && strikeSpace.c === gpSpace.c && strikeSpace.r === gpSpace.r) {
-              score += isRival ? 190 : 140;
+              score += (isRival ? 190 : 140) + Math.round(ambushMod * 0.6);
             }
           }
         }
@@ -1692,9 +2212,9 @@ export function pickBestAIMove(
             const oSpace = oPath[oTarget];
             if (oSpace && !oSpace.isHome && oSpace.arm === newSpace.arm && oSpace.c === newSpace.c && oSpace.r === newSpace.r) {
               if (oIdx === targetLeaderIdx) {
-                score -= dethroneActive ? 200 : isConfidante ? 160 : 135;
+                score -= Math.max(40, (dethroneActive ? 200 : isConfidante ? 160 : 135) + exposureMod);
               } else {
-                score -= 40;
+                score -= Math.max(10, 40 + Math.round(exposureMod * 0.5));
               }
             }
           }
@@ -1708,7 +2228,35 @@ export function pickBestAIMove(
     }
 
     if (m.dieIdx === 'combined' && m.steps >= 9) {
-      score += 18;
+      score += Math.max(0, 18 + sprintMod);
+    }
+
+    // Avoid abandoning a contested pair/stack (leaving a lone token exposed under an enemy sitting there)
+    if (pawn.status === 'on-path') {
+      const originContested = getContestedStackNodeAtPos(pawns, pIdx, pawn.pos);
+      if (originContested) {
+        const simPawns = pawns.map((row) => row.map((p) => ({ ...p })));
+        const simStats = createInitialPlayerStats();
+        const simMoves = [...movesAvailable];
+        const simOut = executePawnMove(simPawns, simStats, pIdx, m.pawnIdx, m.steps, dice, simMoves);
+        if (simOut.moved && !simOut.wonMatch) {
+          const nextMoves =
+            m.dieIdx === 'combined'
+              ? []
+              : simMoves.filter((_, idx) => idx !== m.dieIdx);
+          const abandonRes = resolveAbandonedStackCaptures(
+            simPawns,
+            pIdx,
+            [originContested],
+            nextMoves.length === 0,
+            nextMoves,
+            dice,
+          );
+          if (abandonRes.captured.length > 0) {
+            score -= 420;
+          }
+        }
+      }
     }
 
     score += Math.max(0, newPos);

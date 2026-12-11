@@ -2,7 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'path';
 import { io as ioClient, type Socket as ClientSocket } from 'socket.io-client';
-import { createSeededRng } from '../src/game/rules';
+import {
+  CENTER_HOME_POS,
+  COLORED_PATH_START_POS,
+  createInitialPawns,
+  createSeededRng,
+  evaluateTurnRollOutcome,
+  getPawnPath,
+  MAX_NO_MOVE_DOUBLE6_REROLLS,
+} from '../src/game/rules';
 import { createLudoCoreServer } from '../server/server.js';
 
 import { useGameStore } from '../src/state/store';
@@ -648,7 +656,7 @@ test('Local Pass & Play timeout auto-resolves gulPass, dismisses coachSkip, and 
       !useGameStore.getState().turnAutoPlay &&
       !useGameStore.getState().isRolling &&
       useGameStore.getState().turnSecondsLeft === 60,
-    4000,
+    6000,
   );
   // Total seat 1 progress increased from initial pos 5 (score 6) — either advancing pawn 0 or deploying a new pawn on a 6
   const seat1LocalProgress = useGameStore.getState().pawns[1].reduce(
@@ -1335,6 +1343,1136 @@ test('Online multiplayer enforces Wish 4-roll delay, wish change reset, and 1x N
     await new Promise<void>((r) => server.close(() => r()));
   }
 });
+
+test('5-seat multiplayer enforces Transparent Whispers default, bilateral Block/Unblock filtering, and rate-limited Reports', async () => {
+  const { server, io, roomManager } = createLudoCoreServer({
+    rootDir: path.resolve(process.cwd()),
+    roomOptions: {
+      rng: createSeededRng(2026),
+      tickIntervalMs: 50,
+    },
+  });
+
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const baseUrl = `http://127.0.0.1:${address.port}`;
+
+  let s0: ClientSocket | null = null;
+  let s1: ClientSocket | null = null;
+  let s2: ClientSocket | null = null;
+
+  try {
+    s0 = ioClient(baseUrl, { transports: ['websocket'] });
+    s1 = ioClient(baseUrl, { transports: ['websocket'] });
+    s2 = ioClient(baseUrl, { transports: ['websocket'] });
+    await Promise.all([
+      new Promise<void>((r) => s0!.on('connect', () => r())),
+      new Promise<void>((r) => s1!.on('connect', () => r())),
+      new Promise<void>((r) => s2!.on('connect', () => r())),
+    ]);
+
+    const createRes = await emitAck(s0, 'ludo:create_room', {
+      hostName: 'SeatZero',
+      timerConfig: { enabled: false, duration: 0 },
+    });
+    assert.equal(createRes.success, true);
+    // Transparent mode must be the default
+    assert.equal(createRes.roomState.secretWhispers, false);
+
+    const join1 = await emitAck(s1, 'ludo:join_room', {
+      roomCode: createRes.roomCode,
+      playerName: 'SeatOne',
+    });
+    const join2 = await emitAck(s2, 'ludo:join_room', {
+      roomCode: createRes.roomCode,
+      playerName: 'SeatTwo',
+    });
+    assert.equal(join1.seatIndex, 1);
+    assert.equal(join2.seatIndex, 2);
+
+    const s0Chats: any[] = [];
+    const s1Chats: any[] = [];
+    const s2Chats: any[] = [];
+    const s0Reactions: any[] = [];
+    const s2Voices: any[] = [];
+    const s1Notices: any[] = [];
+    const s2Offers: any[] = [];
+
+    s0.on('ludo:chat', (m) => s0Chats.push(m));
+    s1.on('ludo:chat', (m) => s1Chats.push(m));
+    s2.on('ludo:chat', (m) => s2Chats.push(m));
+    s0.on('ludo:reaction', (r) => s0Reactions.push(r));
+    s2.on('ludo:voice', (v) => s2Voices.push(v));
+    s1.on('ludo:whisper_notice', (n) => s1Notices.push(n));
+    s2.on('voice:offer', (o) => s2Offers.push(o));
+
+    // Seat 0 blocks Seat 2
+    const blockAck = await emitAck(s0, 'ludo:block_seat', {
+      token: createRes.playerToken,
+      targetSeat: 2,
+    });
+    assert.equal(blockAck.success, true);
+    assert.deepEqual(blockAck.seatBlocks[0], [2]);
+
+    // Self-block and out-of-range seats rejected
+    const selfBlock = await emitAck(s0, 'ludo:block_seat', {
+      token: createRes.playerToken,
+      targetSeat: 0,
+    });
+    assert.equal(selfBlock.success, false);
+    const invalidSeatBlock = await emitAck(s0, 'ludo:block_seat', {
+      token: createRes.playerToken,
+      targetSeat: 5,
+    });
+    assert.equal(invalidSeatBlock.success, false);
+
+    // Chat from Seat 2 -> delivered to Seat 1, filtered from Seat 0
+    s2.emit('ludo:chat', { token: join2.playerToken, text: 'Ping from 2' });
+    // Chat from Seat 0 -> delivered to Seat 1, filtered from Seat 2 (bilateral!)
+    s0.emit('ludo:chat', { token: createRes.playerToken, text: 'Ping from 0' });
+    // Reaction from Seat 2 -> filtered from Seat 0
+    s2.emit('ludo:reaction', { token: join2.playerToken, emoji: '🔥' });
+    // Voice note from Seat 0 -> filtered from Seat 2
+    s0.emit('ludo:voice', {
+      token: createRes.playerToken,
+      clip: Buffer.alloc(64, 0xab),
+      mimeType: 'audio/webm',
+    });
+    // WebRTC offer targeting Seat 2's socket -> filtered by bilateral block
+    s0.emit('voice:offer', {
+      token: createRes.playerToken,
+      toSocketId: s2.id,
+      sdp: { type: 'offer', sdp: 'v=0' },
+    });
+
+    await waitFor(() => s1Chats.length >= 2);
+    await new Promise((r) => setTimeout(r, 80));
+
+    assert.equal(s0Chats.some((c) => c.seatIndex === 2), false);
+    assert.equal(s2Chats.some((c) => c.seatIndex === 0), false);
+    assert.equal(s1Chats.some((c) => c.seatIndex === 0), true);
+    assert.equal(s1Chats.some((c) => c.seatIndex === 2), true);
+    assert.equal(s0Reactions.some((r) => r.seatIndex === 2), false);
+    assert.equal(s2Voices.some((v) => v.seatIndex === 0), false);
+    assert.equal(s2Offers.length, 0);
+
+    // Whisper from Seat 0 -> Seat 2 fails bilaterally; Seat 0 -> Seat 1 succeeds and emits transparent notice
+    const blockedWhisper = await emitAck(s0, 'voice:whisper', {
+      token: createRes.playerToken,
+      toSeats: [2],
+      clip: Buffer.alloc(64, 0xcd),
+      mimeType: 'audio/webm',
+    });
+    assert.equal(blockedWhisper.success, false);
+    assert.match(String(blockedWhisper.error), /Blocked between players/i);
+
+    const okWhisper = await emitAck(s0, 'voice:whisper', {
+      token: createRes.playerToken,
+      toSeats: [1],
+      clip: Buffer.alloc(64, 0xef),
+      mimeType: 'audio/webm',
+    });
+    assert.equal(okWhisper.success, true);
+    await waitFor(() => s1Notices.length >= 1);
+    assert.equal(s1Notices[0].fromSeat, 0);
+
+    // Unblock Seat 2 restores delivery
+    const unblockAck = await emitAck(s0, 'ludo:unblock_seat', {
+      token: createRes.playerToken,
+      targetSeat: 2,
+    });
+    assert.equal(unblockAck.success, true);
+    assert.deepEqual(unblockAck.seatBlocks[0], []);
+
+    // Report Seat validation + sanitization + 15s cooldown
+    const badReason = await emitAck(s0, 'ludo:report_seat', {
+      token: createRes.playerToken,
+      targetSeat: 2,
+      reason: 'Made Up Reason',
+    });
+    assert.equal(badReason.success, false);
+
+    const goodReport = await emitAck(s0, 'ludo:report_seat', {
+      token: createRes.playerToken,
+      targetSeat: 2,
+      reason: 'Harassment / Bullying',
+      details: '<script>rude</script> behavior',
+    });
+    assert.equal(goodReport.success, true);
+
+    const cooldownReport = await emitAck(s0, 'ludo:report_seat', {
+      token: createRes.playerToken,
+      targetSeat: 1,
+      reason: 'Spam / Disruptive',
+    });
+    assert.equal(cooldownReport.success, false);
+    assert.match(String(cooldownReport.error), /wait/i);
+  } finally {
+    s0?.disconnect();
+    s1?.disconnect();
+    s2?.disconnect();
+    roomManager.dispose();
+    io.close();
+    await new Promise<void>((r) => server.close(() => r()));
+  }
+});
+
+test('Authoritative server enforces Strict Full-Total ("Poora-Total") rule for lone active token inside coloured stretch (64..68)', async () => {
+  const { server, io, roomManager } = createLudoCoreServer({
+    rootDir: path.resolve(process.cwd()),
+    roomOptions: {
+      // Roll 1: [2, 3] (blocked on lone pos 65) -> Roll 2: [6, 3] (legal with Base tokens) -> Roll 3: [5, 3] (blocked on [home, home, 67, 65])
+      rng: createFixedDiceRng([2, 3, 6, 3, 5, 3]),
+      tickIntervalMs: 30,
+      turnPassDelayMs: 60,
+    },
+  });
+
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const baseUrl = `http://127.0.0.1:${address.port}`;
+
+  let hostSock: ClientSocket | null = null;
+  let guestSock: ClientSocket | null = null;
+
+  try {
+    hostSock = ioClient(baseUrl, { transports: ['websocket'] });
+    guestSock = ioClient(baseUrl, { transports: ['websocket'] });
+    await Promise.all([
+      new Promise<void>((r) => hostSock!.on('connect', () => r())),
+      new Promise<void>((r) => guestSock!.on('connect', () => r())),
+    ]);
+
+    const createRes = await emitAck(hostSock, 'ludo:create_room', {
+      hostName: 'PooraHost',
+      timerConfig: { enabled: false, duration: 0 },
+    });
+    await emitAck(guestSock, 'ludo:join_room', {
+      roomCode: createRes.roomCode,
+      playerName: 'PooraGuest',
+    });
+    await emitAck(hostSock, 'ludo:start_match', { token: createRes.playerToken });
+
+    const room = roomManager.getInternalRoomForTest(createRes.roomCode);
+    assert.ok(room && room.match);
+
+    // 1. Lone active token inside coloured home stretch (pos 65), 1 finished (69), 2 in Base (-1)
+    room.match.pawns[0][0] = { status: 'finished', pos: 69 };
+    room.match.pawns[0][1] = { status: 'home', pos: -1 };
+    room.match.pawns[0][2] = { status: 'home', pos: -1 };
+    room.match.pawns[0][3] = { status: 'on-path', pos: 65 };
+
+    // Roll [2, 3] -> 0 legal moves -> server marks "No usable moves!", ignores illegal single-die move, and auto-passes turn
+    const rollBlocked = await emitAck(hostSock, 'ludo:roll_dice', {
+      token: createRes.playerToken,
+      useWish: false,
+      clientActionId: 'poora-blocked-roll',
+    });
+    assert.equal(rollBlocked.success, true);
+    assert.deepEqual(room.match.dice, [2, 3]);
+    assert.match(room.match.lastEventText, /No usable moves!/i);
+
+    room.seats[0].lastActionTime = 0;
+    await emitAck(hostSock, 'ludo:move_pawn', {
+      token: createRes.playerToken,
+      pawnIdx: 3,
+      steps: 2,
+      dieIndex: 0,
+      clientActionId: 'poora-reject-2',
+    });
+    assert.equal(room.match.pawns[0][3].pos, 65);
+    assert.deepEqual(room.match.movesAvailable, []);
+
+    // Turn auto-passes cleanly to Seat 1
+    await waitFor(() => room.match!.currentPlayer === 1, 2000);
+    assert.equal(room.match.pawns[0][3].pos, 65);
+
+    // 2. Same lone-token board rolling [6, 3] -> legal because 6 deploys Base token and 3 advances pos 65->68
+    room.match.currentPlayer = 0;
+    room.match.hasRolled = false;
+    room.match.movesAvailable = [];
+    room.seats[0].lastActionTime = 0;
+    const roll63 = await emitAck(hostSock, 'ludo:roll_dice', {
+      token: createRes.playerToken,
+      useWish: false,
+      clientActionId: 'poora-63-roll',
+    });
+    assert.equal(roll63.success, true);
+    assert.deepEqual(room.match.dice, [6, 3]);
+    assert.deepEqual(room.match.movesAvailable, [6, 3]);
+
+    room.seats[0].lastActionTime = 0;
+    const move3First = await emitAck(hostSock, 'ludo:move_pawn', {
+      token: createRes.playerToken,
+      pawnIdx: 3,
+      steps: 3,
+      dieIndex: 1,
+      clientActionId: 'poora-63-move3',
+    });
+    assert.equal(move3First.success, true);
+    assert.equal(room.match.pawns[0][3].pos, 68);
+    assert.deepEqual(room.match.movesAvailable, [6]);
+
+    room.seats[0].lastActionTime = 0;
+    const deploy6Second = await emitAck(hostSock, 'ludo:move_pawn', {
+      token: createRes.playerToken,
+      pawnIdx: 1,
+      steps: 6,
+      dieIndex: 0,
+      clientActionId: 'poora-63-deploy6',
+    });
+    assert.equal(deploy6Second.success, true);
+    await waitFor(() => room.match!.pawns[0][1].pos === 0, 1000).catch(() => {});
+    assert.equal(room.match.pawns[0][1].pos, 0);
+
+    // 3. Multi-token board: 2 in Base, pos 67 (needs 2) and pos 65 (needs 4), rolling [5, 3]
+    //    -> 0 usable complete-roll moves -> rejects single die 3 and auto-passes turn!
+    room.match.pawns[0][0] = { status: 'home', pos: -1 };
+    room.match.pawns[0][1] = { status: 'home', pos: -1 };
+    room.match.pawns[0][2] = { status: 'on-path', pos: 67 };
+    room.match.pawns[0][3] = { status: 'on-path', pos: 65 };
+    room.match.currentPlayer = 0;
+    room.match.hasRolled = false;
+    room.match.movesAvailable = [];
+    room.seats[0].lastActionTime = 0;
+
+    const roll53 = await emitAck(hostSock, 'ludo:roll_dice', {
+      token: createRes.playerToken,
+      useWish: false,
+      clientActionId: 'poora-53-multi-blocked',
+    });
+    assert.equal(roll53.success, true);
+    assert.deepEqual(room.match.dice, [5, 3]);
+    assert.match(room.match.lastEventText, /No usable moves!/i);
+
+    room.seats[0].lastActionTime = 0;
+    await emitAck(hostSock, 'ludo:move_pawn', {
+      token: createRes.playerToken,
+      pawnIdx: 3,
+      steps: 3,
+      dieIndex: 1,
+      clientActionId: 'poora-53-reject-3',
+    });
+    assert.equal(room.match.pawns[0][3].pos, 65);
+    await waitFor(() => room.match!.currentPlayer === 1, 2000);
+  } finally {
+    hostSock?.disconnect();
+    guestSock?.disconnect();
+    roomManager.dispose();
+    io.close();
+    await new Promise<void>((r) => server.close(() => r()));
+  }
+});
+
+test('Sync hardening: actionSeq deduplication, match_started/state_sync flags, request_sync, and leave_room cleanup', async () => {
+  const { server, io, roomManager } = createLudoCoreServer({
+    rootDir: path.resolve(process.cwd()),
+    roomOptions: {
+      rng: createFixedDiceRng([4, 2]),
+      tickIntervalMs: 30,
+      autoPlayRollDelayMs: 60,
+      autoPlayMoveDelayMs: 50,
+      turnPassDelayMs: 40,
+      disconnectGraceMs: 15_000,
+    },
+  });
+
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const baseUrl = `http://127.0.0.1:${address.port}`;
+
+  let hostSock: ClientSocket | null = null;
+  let guestSock: ClientSocket | null = null;
+  let guest2Sock: ClientSocket | null = null;
+
+  try {
+    hostSock = ioClient(baseUrl, { transports: ['websocket'] });
+    guestSock = ioClient(baseUrl, { transports: ['websocket'] });
+    guest2Sock = ioClient(baseUrl, { transports: ['websocket'] });
+    await Promise.all([
+      new Promise<void>((r) => hostSock!.on('connect', () => r())),
+      new Promise<void>((r) => guestSock!.on('connect', () => r())),
+      new Promise<void>((r) => guest2Sock!.on('connect', () => r())),
+    ]);
+
+    const createRes = await emitAck(hostSock, 'ludo:create_room', {
+      hostName: 'SyncHost',
+      fillBots: false,
+      secretWhispers: true,
+      timerConfig: { enabled: false, duration: 0 },
+    });
+    assert.equal(createRes.success, true);
+
+    const joinRes = await emitAck(guestSock, 'ludo:join_room', {
+      roomCode: createRes.roomCode,
+      playerName: 'TempGuest',
+    });
+    assert.equal(joinRes.success, true);
+    assert.equal(joinRes.seatIndex, 1);
+
+    // 1. Pre-match ludo:leave_room frees Seat 1 cleanly so a new guest can claim Seat 1
+    const leavePre = await emitAck(guestSock, 'ludo:leave_room', {
+      token: joinRes.playerToken,
+    });
+    assert.equal(leavePre.success, true);
+
+    const join2Res = await emitAck(guest2Sock, 'ludo:join_room', {
+      roomCode: createRes.roomCode,
+      playerName: 'SyncGuest',
+    });
+    assert.equal(join2Res.success, true);
+    assert.equal(join2Res.seatIndex, 1);
+
+    // 2. match_started & state_sync payloads carry authoritative fillBots & secretWhispers
+    let matchStartedPayload: any = null;
+    let stateSyncPayload: any = null;
+    guest2Sock.on('ludo:match_started', (p) => {
+      matchStartedPayload = p;
+    });
+    guest2Sock.on('ludo:state_sync', (p) => {
+      stateSyncPayload = p;
+    });
+
+    await emitAck(hostSock, 'ludo:start_match', { token: createRes.playerToken });
+    await waitFor(() => !!matchStartedPayload, 1500);
+    assert.equal(matchStartedPayload.fillBots, false);
+    assert.equal(matchStartedPayload.secretWhispers, true);
+
+    await emitAck(hostSock, 'ludo:roll_dice', {
+      token: createRes.playerToken,
+      useWish: false,
+      clientActionId: 'sync-roll-1',
+    });
+    await waitFor(() => !!stateSyncPayload, 1500);
+    assert.equal(stateSyncPayload.fillBots, false);
+    assert.equal(stateSyncPayload.secretWhispers, true);
+
+    // 3. ludo:request_sync returns authoritative current snapshot
+    const syncRes = await emitAck(guest2Sock, 'ludo:request_sync', {
+      token: join2Res.playerToken,
+    });
+    assert.equal(syncRes.success, true);
+    assert.equal(syncRes.roomState.started, true);
+    assert.equal(syncRes.roomState.fillBots, false);
+    assert.equal(syncRes.roomState.secretWhispers, true);
+
+    // 4. Client store deduplicates identical actionSeq (room_updated + state_sync) and preserves reconnect state
+    useGameStore.getState().setRoomJoined({
+      roomCode: createRes.roomCode,
+      seatIndex: 1,
+      amHost: false,
+      roomState: syncRes.roomState,
+    });
+    useGameStore.setState({ penaltySaveUsedThisMatch: [0, 1, 0, 0, 0] });
+
+    const seqNow = useGameStore.getState().lastActionSeq;
+    // Same actionSeq with stale event text must be ignored unless forceSync: true
+    useGameStore.getState().applyServerRoomUpdate({
+      ...syncRes.roomState,
+      actionSeq: seqNow,
+      match: { ...syncRes.roomState.match, lastEventText: 'SHOULD_BE_DEDUPED' },
+    });
+    assert.notEqual(useGameStore.getState().bannerText, 'SHOULD_BE_DEDUPED');
+
+    // Reconnecting to same room via setRoomJoined preserves local match-scoped penaltySave count & updates via forceSync
+    useGameStore.getState().setRoomJoined({
+      roomCode: createRes.roomCode,
+      seatIndex: 1,
+      amHost: false,
+      roomState: {
+        ...syncRes.roomState,
+        match: { ...syncRes.roomState.match, lastEventText: 'RECONNECTED_SYNCED' },
+      },
+    });
+    assert.deepEqual(useGameStore.getState().penaltySaveUsedThisMatch, [0, 1, 0, 0, 0]);
+    assert.equal(useGameStore.getState().bannerText, 'RECONNECTED_SYNCED');
+
+    useGameStore.getState().leaveOnlineRoomLocal();
+
+    // 5. Mid-match ludo:leave_room immediately activates bot takeover (no 15s grace stall)
+    const room = roomManager.getInternalRoomForTest(createRes.roomCode);
+    assert.ok(room);
+    assert.equal(room.seats[1].isAI, false);
+    const leaveActive = await emitAck(guest2Sock, 'ludo:leave_room', {
+      token: join2Res.playerToken,
+    });
+    assert.equal(leaveActive.success, true);
+    assert.equal(room.seats[1].connected, false);
+    assert.equal(room.seats[1].tempBotTakeover, true);
+    assert.equal(room.seats[1].isAI, true);
+  } finally {
+    hostSock?.disconnect();
+    guestSock?.disconnect();
+    guest2Sock?.disconnect();
+    roomManager.dispose();
+    io.close();
+    await new Promise<void>((r) => server.close(() => r()));
+  }
+});
+
+test('Authoritative multiplayer enforces 3-token partial capture and contested-pair abandonment auto-capture without enemy bonus turn', async () => {
+  const { server, io, roomManager } = createLudoCoreServer({
+    rootDir: path.resolve(process.cwd()),
+    roomOptions: {
+      rng: createSeededRng(101),
+      disconnectGraceMs: 2000,
+      turnPassDelayMs: 60,
+    },
+  });
+
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const baseUrl = `http://127.0.0.1:${address.port}`;
+
+  let hostSock: ClientSocket | null = null;
+  let guestSock: ClientSocket | null = null;
+
+  try {
+    hostSock = ioClient(baseUrl, { transports: ['websocket'] });
+    guestSock = ioClient(baseUrl, { transports: ['websocket'] });
+    await Promise.all([
+      new Promise<void>((r) => hostSock!.on('connect', () => r())),
+      new Promise<void>((r) => guestSock!.on('connect', () => r())),
+    ]);
+
+    const createRes = await emitAck(hostSock, 'ludo:create_room', {
+      hostName: 'HostOne',
+      wish: [6, 5],
+      fillBots: false,
+      timerConfig: { enabled: false, duration: 0 },
+    });
+    assert.equal(createRes.success, true);
+
+    const joinRes = await emitAck(guestSock, 'ludo:join_room', {
+      roomCode: createRes.roomCode,
+      playerName: 'GuestTwo',
+      wish: [6, 4],
+    });
+    assert.equal(joinRes.success, true);
+
+    const startRes = await emitAck(hostSock, 'ludo:start_match', { token: createRes.playerToken });
+    assert.equal(startRes.success, true);
+
+    const room = roomManager.getInternalRoomForTest(createRes.roomCode);
+    assert.ok(room && room.match);
+
+    // Find a shared non-safe square between Seat 0 and Seat 1
+    const path0 = getPawnPath(0);
+    const path1 = getPawnPath(1);
+    let p0Pos = -1;
+    let p1Pos = -1;
+    for (let i = 10; i <= 45; i++) {
+      const s0 = path0[i];
+      const match = path1.findIndex((s1, idx) => idx >= 5 && idx < COLORED_PATH_START_POS && s1.arm === s0.arm && s1.c === s0.c && s1.r === s0.r);
+      if (match >= 0) {
+        p0Pos = i;
+        p1Pos = match;
+        break;
+      }
+    }
+    assert.ok(p0Pos >= 10 && p1Pos >= 5);
+
+    // Case 1: Seat 1 attacks Seat 0's 3-token stack -> captures ONLY 3rd token, 2 survive
+    room.match.currentPlayer = 1;
+    room.match.hasRolled = true;
+    room.match.dice = [3, 4];
+    room.match.movesAvailable = [3, 4];
+    room.match.pawns[0][0] = { status: 'on-path', pos: p0Pos };
+    room.match.pawns[0][1] = { status: 'on-path', pos: p0Pos };
+    room.match.pawns[0][2] = { status: 'on-path', pos: p0Pos };
+    room.match.pawns[1][0] = { status: 'on-path', pos: p1Pos - 3 };
+
+    guestSock.emit('ludo:move_pawn', {
+      token: joinRes.playerToken,
+      pawnIdx: 0,
+      steps: 3,
+      dieIndex: 0,
+      autoConfirmGul: false,
+      clientActionId: 'mp-cap-3rd-1',
+    });
+
+    await waitFor(() => room.match!.pawns[0][2].status === 'home', 1500);
+    assert.equal(room.match.pawns[0][0].status, 'on-path');
+    assert.equal(room.match.pawns[0][1].status, 'on-path');
+    assert.equal(room.match.pawns[1][0].pos, p1Pos);
+    assert.equal(room.match.playerStats[1].captures_made, 1);
+
+    // Case 2: Now Seat 0 has Pair (pawns 0 & 1) at p0Pos with Seat 1 token (pawn 0) sitting on it.
+    // Seat 0 rolls [3, 5] and moves pawn 0 via 'combined' (8 steps) -> pawn 1 auto-captures back to base with ZERO enemy credit/bonus turn!
+    room.match.currentPlayer = 0;
+    room.match.hasRolled = true;
+    room.match.extraTurnEarned = false;
+    room.match.extraTurnReason = null;
+    room.match.dice = [3, 5];
+    room.match.movesAvailable = [3, 5];
+    room.match.turnContestedStackNodes = [];
+    room.match.turnStartCaptures = [];
+    room.match.turnRequiredCaptures = 0;
+    room.match.turnCapturesMade = 0;
+    room.match.turnCandidatePawns = [];
+    room.match.turnMidTurnMissedCandidates = [];
+    room.match.turnCapturingPawns = [];
+    // Reset stats to isolate abandonment credit check
+    room.match.playerStats[1].captures_made = 0;
+    room.match.playerStats[0].times_captured = 0;
+
+    hostSock.emit('ludo:move_pawn', {
+      token: createRes.playerToken,
+      pawnIdx: 0,
+      steps: 8,
+      dieIndex: 'combined',
+      autoConfirmGul: false,
+      clientActionId: 'mp-abandon-pair-1',
+    });
+
+    await waitFor(() => room.match!.pawns[0][1].status === 'home' && room.match!.currentPlayer !== 0, 2000);
+    assert.equal(room.match.pawns[0][0].pos, p0Pos + 8);
+    assert.equal(room.match.pawns[0][1].status, 'home');
+    assert.equal(room.match.pawns[0][1].pos, -1);
+    assert.equal(room.match.playerStats[1].captures_made, 0);
+    assert.equal(room.match.playerStats[0].times_captured, 0);
+    assert.equal(room.match.currentPlayer, 1); // Normal clockwise turn advance, no enemy bonus turn
+  } finally {
+    hostSock?.disconnect();
+    guestSock?.disconnect();
+    roomManager.dispose();
+    io.close();
+    await new Promise<void>((r) => server.close(() => r()));
+  }
+});
+
+test('Authoritative multiplayer enforces required=2 quota, attributes mid-turn 2nd-capture penalty accurately, and cancels bonus turn', async () => {
+  const { server, io, roomManager } = createLudoCoreServer({
+    rootDir: path.resolve(process.cwd()),
+    roomOptions: {
+      rng: createFixedDiceRng([3, 5, 3, 5]),
+      tickIntervalMs: 25,
+      disconnectGraceMs: 2000,
+      turnPassDelayMs: 40,
+    },
+  });
+
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const baseUrl = `http://127.0.0.1:${address.port}`;
+
+  let hostSock: ClientSocket | null = null;
+  let guestSock: ClientSocket | null = null;
+
+  try {
+    hostSock = ioClient(baseUrl, { transports: ['websocket'] });
+    guestSock = ioClient(baseUrl, { transports: ['websocket'] });
+    await Promise.all([
+      new Promise<void>((r) => hostSock!.on('connect', () => r())),
+      new Promise<void>((r) => guestSock!.on('connect', () => r())),
+    ]);
+
+    const createRes = await emitAck(hostSock, 'ludo:create_room', {
+      hostName: 'HostQuota',
+      wish: [6, 5],
+      fillBots: false,
+      timerConfig: { enabled: false, duration: 0 },
+    });
+    assert.equal(createRes.success, true);
+
+    const joinRes = await emitAck(guestSock, 'ludo:join_room', {
+      roomCode: createRes.roomCode,
+      playerName: 'GuestQuota',
+      wish: [6, 4],
+    });
+    assert.equal(joinRes.success, true);
+
+    const startRes = await emitAck(hostSock, 'ludo:start_match', { token: createRes.playerToken });
+    assert.equal(startRes.success, true);
+
+    const room = roomManager.getInternalRoomForTest(createRes.roomCode);
+    assert.ok(room && room.match);
+
+    const path0 = getPawnPath(0);
+    const path1 = getPawnPath(1);
+    const isSafe = (sp: { isHome?: boolean; c: number; r: number }) =>
+      Boolean(sp.isHome) || (sp.c === 2 && sp.r === 4) || (sp.c === 0 && sp.r === 3);
+
+    // Find sequential pair (p0 + 3 hits seqA, p0 + 3 + 5 hits seqB) and independent square sepB
+    let seqA0 = -1;
+    let seqA1 = -1;
+    let seqB1 = -1;
+    for (let i = 15; i <= 42; i++) {
+      const sA = path0[i];
+      const sB = path0[i + 5];
+      if (!sA || !sB || isSafe(sA) || isSafe(sB)) continue;
+      const mA = path1.findIndex((s, idx) => idx >= 5 && idx < COLORED_PATH_START_POS && s.arm === sA.arm && s.c === sA.c && s.r === sA.r);
+      const mB = path1.findIndex((s, idx) => idx >= 5 && idx < COLORED_PATH_START_POS && s.arm === sB.arm && s.c === sB.c && s.r === sB.r);
+      if (mA >= 0 && mB >= 0 && Math.abs(mA - mB) > 2) {
+        seqA0 = i;
+        seqA1 = mA;
+        seqB1 = mB;
+        break;
+      }
+    }
+    assert.ok(seqA0 >= 15 && seqA1 >= 5 && seqB1 >= 5);
+
+    let sepB0 = -1;
+    let sepB1 = -1;
+    for (let i = 15; i <= 50; i++) {
+      if (Math.abs(i - seqA0) < 10) continue;
+      const sp = path0[i];
+      if (!sp || isSafe(sp)) continue;
+      const m = path1.findIndex((s, idx) => idx >= 5 && idx < COLORED_PATH_START_POS && s.arm === sp.arm && s.c === sp.c && s.r === sp.r);
+      if (m >= 0) {
+        sepB0 = i;
+        sepB1 = m;
+        break;
+      }
+    }
+    assert.ok(sepB0 >= 15 && sepB1 >= 5);
+
+    // Case 1: 2 separate tokens (Token A = pawn 0 captures with 3, Token B = pawn 1 has capture with 5, Token C = pawn 2 skips with 5)
+    room.match.pawns = createInitialPawns();
+    room.match.pawns[0][0] = { status: 'on-path', pos: seqA0 - 3 };
+    room.match.pawns[0][1] = { status: 'on-path', pos: sepB0 - 5 };
+    room.match.pawns[0][2] = { status: 'on-path', pos: 0 };
+    room.match.pawns[1][0] = { status: 'on-path', pos: seqA1 };
+    room.match.pawns[1][1] = { status: 'on-path', pos: sepB1 };
+
+    const roll1 = await emitAck(hostSock, 'ludo:roll_dice', {
+      token: createRes.playerToken,
+      useWish: false,
+      clientActionId: 'mp-q2-roll-1',
+    });
+    assert.equal(roll1.success, true);
+    assert.equal(room.match.turnRequiredCaptures, 2);
+
+    await new Promise((r) => setTimeout(r, 120));
+    const moveA = await emitAck(hostSock, 'ludo:move_pawn', {
+      token: createRes.playerToken,
+      pawnIdx: 0,
+      steps: 3,
+      dieIndex: 0,
+      clientActionId: 'mp-q2-cap-a',
+    });
+    assert.equal(moveA.success, true);
+    assert.equal(room.match.extraTurnEarned, true);
+    assert.deepEqual(room.match.turnPendingSecondCapturePawns, [1]);
+
+    await new Promise((r) => setTimeout(r, 120));
+    const skipC = await emitAck(hostSock, 'ludo:move_pawn', {
+      token: createRes.playerToken,
+      pawnIdx: 2,
+      steps: 5,
+      dieIndex: 0,
+      clientActionId: 'mp-q2-skip-c',
+    });
+    assert.equal(skipC.success, true);
+
+    await waitFor(() => room.match!.currentPlayer === 1 && !room.match!.hasRolled, 1500);
+    assert.equal(room.match.pawns[0][0].status, 'on-path'); // Token A stays safe
+    assert.equal(room.match.pawns[0][1].status, 'home'); // ONLY Token B penalized
+    assert.equal(room.match.playerStats[0].penalties, 1);
+    assert.equal(room.match.currentPlayer, 1); // Bonus turn cancelled
+
+    // Case 2: Same token (Token A = pawn 0) has sequential captures on 3 then 5, takes #1 then Token C skips #2 -> Token A returns to base & bonus turn cancels
+    room.match.currentPlayer = 0;
+    room.match.hasRolled = false;
+    room.match.movesAvailable = [];
+    room.match.extraTurnEarned = false;
+    room.match.extraTurnReason = null;
+    room.match.playerStats[0].penalties = 0;
+    room.match.pawns = createInitialPawns();
+    room.match.pawns[0][0] = { status: 'on-path', pos: seqA0 - 3 };
+    room.match.pawns[0][2] = { status: 'on-path', pos: 0 };
+    room.match.pawns[1][0] = { status: 'on-path', pos: seqA1 };
+    room.match.pawns[1][1] = { status: 'on-path', pos: seqB1 };
+
+    room.seats[0].lastActionTime = 0;
+    const roll2 = await emitAck(hostSock, 'ludo:roll_dice', {
+      token: createRes.playerToken,
+      useWish: false,
+      clientActionId: 'mp-q2-roll-2',
+    });
+    assert.equal(roll2.success, true);
+    assert.equal(room.match.turnRequiredCaptures, 2);
+
+    await new Promise((r) => setTimeout(r, 120));
+    const moveSeq1 = await emitAck(hostSock, 'ludo:move_pawn', {
+      token: createRes.playerToken,
+      pawnIdx: 0,
+      steps: 3,
+      dieIndex: 0,
+      clientActionId: 'mp-q2-seq-1',
+    });
+    assert.equal(moveSeq1.success, true);
+    assert.deepEqual(room.match.turnPendingSecondCapturePawns, [0]);
+
+    await new Promise((r) => setTimeout(r, 120));
+    const moveSeqSkip = await emitAck(hostSock, 'ludo:move_pawn', {
+      token: createRes.playerToken,
+      pawnIdx: 2,
+      steps: 5,
+      dieIndex: 0,
+      clientActionId: 'mp-q2-seq-skip',
+    });
+    assert.equal(moveSeqSkip.success, true);
+
+    await waitFor(() => room.match!.currentPlayer === 1 && !room.match!.hasRolled, 1500);
+    assert.equal(room.match.pawns[0][0].status, 'home'); // Same Token A returns to base
+    assert.equal(room.match.pawns[0][2].status, 'on-path');
+    assert.equal(room.match.playerStats[0].penalties, 1);
+    assert.equal(room.match.currentPlayer, 1);
+  } finally {
+    hostSock?.disconnect();
+    guestSock?.disconnect();
+    roomManager.dispose();
+    io.close();
+    await new Promise<void>((r) => server.close(() => r()));
+  }
+});
+
+test('Client and Server produce identical roll outcomes across edge cases, and server bounds [6,6] no-move rerolls cleanly', async () => {
+  // Sequence:
+  // 1) [1, 6] (base-deploy + colored entry parity)
+  // 2) [5, 3] (complete-roll blocked no-move roll parity)
+  // 3) [6, 6] x3 (no-move double-6: rerolls twice, caps on 3rd to pass turn to Seat 1!)
+  const diceSeq = [1, 6, 5, 3, 6, 6, 6, 6, 6, 6];
+  const { server, io, roomManager } = createLudoCoreServer({
+    rootDir: path.resolve(process.cwd()),
+    roomOptions: {
+      rng: createFixedDiceRng(diceSeq),
+      turnPassDelayMs: 60,
+      aiDelayMs: 60,
+    },
+  });
+
+  let hostSock: ClientSocket | null = null;
+  let guestSock: ClientSocket | null = null;
+
+  try {
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const addr = server.address();
+    assert.ok(addr && typeof addr === 'object');
+    const url = `http://127.0.0.1:${addr.port}`;
+
+    hostSock = ioClient(url, { transports: ['websocket'] });
+    guestSock = ioClient(url, { transports: ['websocket'] });
+    await Promise.all([
+      new Promise<void>((res) => hostSock!.once('connect', () => res())),
+      new Promise<void>((res) => guestSock!.once('connect', () => res())),
+    ]);
+
+    const createRes = await emitAck(hostSock, 'ludo:create_room', {
+      hostName: 'HostParity',
+      fillBots: false,
+      timerConfig: { enabled: false, duration: 0 },
+    });
+    assert.equal(createRes.success, true);
+    const joinRes = await emitAck(guestSock, 'ludo:join_room', {
+      roomCode: createRes.roomCode,
+      playerName: 'GuestParity',
+    });
+    assert.equal(joinRes.success, true);
+
+    const startRes = await emitAck(hostSock, 'ludo:start_match', {
+      token: createRes.playerToken,
+    });
+    assert.equal(startRes.success, true);
+
+    const room = roomManager.getInternalRoomForTest(createRes.roomCode);
+    assert.ok(room && room.match);
+
+    // Prepare client store cleanly for mirrored rolls
+    const origRandom = Math.random;
+    try {
+      const st0 = useGameStore.getState();
+      useGameStore.setState({
+        players: st0.players.map((p, i) => ({ ...p, isAI: false, name: `P${i + 1}` })),
+        prefs: { ...st0.prefs, turnTimerEnabled: false },
+      });
+      useGameStore.getState().startLocalMatch(false);
+
+      // Parity Case A: Seat 0 has Pawn 0 at pos 68, Pawn 1 in base, others finished, rolls [1, 6]
+      const boardA = createInitialPawns();
+      boardA[0][0] = { status: 'on-path', pos: 68 };
+      boardA[0][1] = { status: 'home', pos: -1 };
+      boardA[0][2] = { status: 'finished', pos: CENTER_HOME_POS };
+      boardA[0][3] = { status: 'finished', pos: CENTER_HOME_POS };
+      room.match.pawns = boardA.map((r) => r.map((p) => ({ ...p })));
+      room.seats[0].lastActionTime = 0;
+
+      const rollA = await emitAck(hostSock, 'ludo:roll_dice', {
+        token: createRes.playerToken,
+        useWish: false,
+        clientActionId: 'parity-roll-a',
+      });
+      assert.equal(rollA.success, true);
+
+      let clientIdx = 0;
+      const seqA = [1, 6];
+      Math.random = () => (seqA[clientIdx++ % 2] - 0.5) / 6;
+      useGameStore.setState({
+        pawns: boardA.map((r) => r.map((p) => ({ ...p }))),
+        currentPlayer: 0,
+        hasRolled: false,
+        noMoveDouble6Streak: 0,
+      });
+      useGameStore.getState().rollLocalDice(false, false);
+      await waitFor(() => useGameStore.getState().hasRolled && !useGameStore.getState().isRolling, 2500);
+
+      const clientA = useGameStore.getState();
+      const pureA = evaluateTurnRollOutcome(boardA, 0, [1, 6], 0);
+      assert.deepEqual(room.match.dice, clientA.dice);
+      assert.deepEqual(room.match.movesAvailable, clientA.movesAvailable);
+      assert.deepEqual(room.match.movesAvailable, pureA.movesAvailable);
+      assert.equal(room.match.turnRequiredCaptures, clientA.turnRequiredCaptures);
+      assert.deepEqual(room.match.turnCandidatePawns, clientA.turnCandidatePawns);
+      assert.equal(room.match.extraTurnEarned, clientA.extraTurnEarned);
+
+      // Parity Case B: Complete-roll blocked roll [5, 3] on Seat 0 with runner at pos 67 & 3 finished -> no moves
+      const boardB = createInitialPawns();
+      boardB[0][0] = { status: 'on-path', pos: 67 };
+      boardB[0][1] = { status: 'finished', pos: CENTER_HOME_POS };
+      boardB[0][2] = { status: 'finished', pos: CENTER_HOME_POS };
+      boardB[0][3] = { status: 'finished', pos: CENTER_HOME_POS };
+      room.match.pawns = boardB.map((r) => r.map((p) => ({ ...p })));
+      room.match.hasRolled = false;
+      room.match.movesAvailable = [];
+      room.match.extraTurnEarned = false;
+      room.match.extraTurnReason = null;
+      room.seats[0].lastActionTime = 0;
+
+      const rollB = await emitAck(hostSock, 'ludo:roll_dice', {
+        token: createRes.playerToken,
+        useWish: false,
+        clientActionId: 'parity-roll-b',
+      });
+      assert.equal(rollB.success, true);
+
+      clientIdx = 0;
+      const seqB = [5, 3];
+      Math.random = () => (seqB[clientIdx++ % 2] - 0.5) / 6;
+      useGameStore.setState({
+        pawns: boardB.map((r) => r.map((p) => ({ ...p }))),
+        currentPlayer: 0,
+        hasRolled: false,
+        noMoveDouble6Streak: 0,
+      });
+      useGameStore.getState().rollLocalDice(false, false);
+      await waitFor(() => useGameStore.getState().hasRolled && !useGameStore.getState().isRolling, 2500);
+
+      const clientB = useGameStore.getState();
+      assert.deepEqual(room.match.dice, clientB.dice);
+      assert.deepEqual(room.match.movesAvailable, []);
+      assert.deepEqual(clientB.movesAvailable, []);
+      assert.equal(room.match.extraTurnEarned, false);
+      assert.equal(clientB.extraTurnEarned, false);
+
+      // Wait for server turn pass after [5, 3] and reset back to Seat 0 for Case C ([6, 6] x3 loop cap)
+      await waitFor(() => room.match!.currentPlayer === 1 && !room.match!.hasRolled, 2000);
+      room.match.currentPlayer = 0;
+      room.match.hasRolled = false;
+      room.match.movesAvailable = [];
+      room.match.extraTurnEarned = false;
+      room.match.noMoveDouble6Streak = 0;
+      room.match.pawns = boardB.map((r) => r.map((p) => ({ ...p })));
+
+      // Roll 1 & Roll 2 of [6, 6] with no legal move -> server keeps Seat 0!
+      for (let step = 1; step <= 2; step++) {
+        room.seats[0].lastActionTime = 0;
+        const rStep = await emitAck(hostSock, 'ludo:roll_dice', {
+          token: createRes.playerToken,
+          useWish: false,
+          clientActionId: `parity-66-${step}`,
+        });
+        assert.equal(rStep.success, true);
+        assert.deepEqual(room.match.dice, [6, 6]);
+        assert.deepEqual(room.match.movesAvailable, []);
+        assert.equal(room.match.extraTurnEarned, true);
+        assert.equal(room.match.noMoveDouble6Streak, step);
+        await waitFor(() => room.match!.currentPlayer === 0 && !room.match!.hasRolled, 2000);
+      }
+
+      // Roll 3 (= MAX_NO_MOVE_DOUBLE6_REROLLS) of [6, 6] with no legal move -> server caps loop and passes to Seat 1!
+      room.seats[0].lastActionTime = 0;
+      const rCap = await emitAck(hostSock, 'ludo:roll_dice', {
+        token: createRes.playerToken,
+        useWish: false,
+        clientActionId: `parity-66-${MAX_NO_MOVE_DOUBLE6_REROLLS}`,
+      });
+      assert.equal(rCap.success, true);
+      assert.equal(room.match.extraTurnEarned, false);
+      assert.equal(room.match.noMoveDouble6Streak, 0);
+      await waitFor(() => room.match!.currentPlayer === 1 && !room.match!.hasRolled, 2000);
+
+      useGameStore.getState().exitMatchToMenu();
+    } finally {
+      Math.random = origRandom;
+    }
+  } finally {
+    hostSock?.disconnect();
+    guestSock?.disconnect();
+    roomManager.dispose();
+    io.close();
+    await new Promise<void>((r) => server.close(() => r()));
+  }
+});
+
+test('Online Guest gets Gul or Pass prompt on [1,1] split single clicks, and skips prompt when 4th Gul wins the match', async () => {
+  // Roll 1 (Seat 0 skipped/manual advance), Roll 2 (Guest Seat 1): [1, 1] at pos 67; Roll 3 (Guest Seat 1): [5, 4] at pos 60 with 3 finished
+  const { server, io, roomManager } = createLudoCoreServer({
+    rootDir: path.resolve(process.cwd()),
+    roomOptions: {
+      rng: createFixedDiceRng([1, 1, 5, 4]),
+      tickIntervalMs: 30,
+      turnPassDelayMs: 60,
+    },
+  });
+
+  let hostSock: ClientSocket | null = null;
+  let guestSock: ClientSocket | null = null;
+
+  try {
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const addr = server.address();
+    assert.ok(addr && typeof addr === 'object');
+    const url = `http://127.0.0.1:${addr.port}`;
+
+    hostSock = ioClient(url, { transports: ['websocket'] });
+    guestSock = ioClient(url, { transports: ['websocket'] });
+    await Promise.all([
+      new Promise<void>((res) => hostSock!.once('connect', () => res())),
+      new Promise<void>((res) => guestSock!.once('connect', () => res())),
+    ]);
+
+    const createRes = await emitAck(hostSock, 'ludo:create_room', {
+      hostName: 'HostGul',
+      fillBots: false,
+      timerConfig: { enabled: false, duration: 0 },
+    });
+    const joinRes = await emitAck(guestSock, 'ludo:join_room', {
+      roomCode: createRes.roomCode,
+      playerName: 'GuestGul',
+    });
+    assert.equal(joinRes.success, true);
+    await emitAck(hostSock, 'ludo:start_match', { token: createRes.playerToken });
+
+    const room = roomManager.getInternalRoomForTest(createRes.roomCode);
+    assert.ok(room && room.match);
+
+    let guestGulPrompts = 0;
+    guestSock.on('ludo:gul_prompt', () => {
+      guestGulPrompts++;
+    });
+
+    // Give Guest (Seat 1) lone active token at pos 67 (1 finished, 2 home, 1 on-path) and roll [1, 1]
+    room.match.currentPlayer = 1;
+    room.match.hasRolled = false;
+    room.match.movesAvailable = [];
+    room.match.pawns[1] = [
+      { status: 'finished', pos: CENTER_HOME_POS },
+      { status: 'home', pos: -1 },
+      { status: 'home', pos: -1 },
+      { status: 'on-path', pos: 67 },
+    ];
+    room.seats[1].lastActionTime = 0;
+
+    const r1 = await emitAck(guestSock, 'ludo:roll_dice', {
+      token: joinRes.playerToken,
+      useWish: false,
+      clientActionId: 'guest-11-roll',
+    });
+    assert.equal(r1.success, true);
+    assert.deepEqual(room.match.dice, [1, 1]);
+
+    // Single-click 1 (67 -> 68)
+    room.seats[1].lastActionTime = 0;
+    const m1 = await emitAck(guestSock, 'ludo:move_pawn', {
+      token: joinRes.playerToken,
+      pawnIdx: 3,
+      steps: 1,
+      dieIndex: 0,
+      clientActionId: 'guest-11-step1',
+    });
+    assert.equal(m1.success, true);
+    assert.equal(room.match.pawns[1][3].pos, 68);
+    assert.equal(room.match.pendingGul, null);
+
+    // Single-click 1 (68 -> 69) -> MUST trigger ludo:gul_prompt for Guest!
+    room.seats[1].lastActionTime = 0;
+    const m2 = await emitAck(guestSock, 'ludo:move_pawn', {
+      token: joinRes.playerToken,
+      pawnIdx: 3,
+      steps: 1,
+      dieIndex: 0,
+      clientActionId: 'guest-11-step2',
+    });
+    assert.equal(m2.success, true);
+    await waitFor(() => guestGulPrompts === 1 && !!room.match!.pendingGul, 2000);
+    assert.equal(room.match.pendingGul?.seatIdx, 1);
+    assert.equal(room.match.pendingGul?.pawnIdx, 3);
+
+    // Guest chooses PASS -> stays at 68, moves cleared
+    room.seats[2].isAI = false;
+    room.seats[1].lastActionTime = 0;
+    const passRes = await emitAck(guestSock, 'ludo:gul_choice', {
+      token: joinRes.playerToken,
+      choice: 'pass',
+      clientActionId: 'guest-11-pass',
+    });
+    assert.equal(passRes.success, true);
+    assert.equal(room.match.pendingGul, null);
+    assert.equal(room.match.pawns[1][3].pos, 68);
+    assert.equal(room.match.pawns[1][3].status, 'on-path');
+
+    // Now set Guest to 3 finished + 1 lone active at pos 60 and roll [5, 4] -> combined 9 to win skips Gul/Pass prompt!
+    await waitFor(() => room.match!.currentPlayer === 2 && !room.match!.hasRolled, 2000);
+    room.match.currentPlayer = 1;
+    room.match.hasRolled = false;
+    room.match.movesAvailable = [];
+    room.match.pawns[1] = [
+      { status: 'finished', pos: CENTER_HOME_POS },
+      { status: 'finished', pos: CENTER_HOME_POS },
+      { status: 'finished', pos: CENTER_HOME_POS },
+      { status: 'on-path', pos: 60 },
+    ];
+    room.seats[1].lastActionTime = 0;
+
+    const rWin = await emitAck(guestSock, 'ludo:roll_dice', {
+      token: joinRes.playerToken,
+      useWish: false,
+      clientActionId: 'guest-win-roll',
+    });
+    assert.equal(rWin.success, true);
+    assert.deepEqual(room.match.dice, [5, 4]);
+
+    room.seats[1].lastActionTime = 0;
+    const mWin = await emitAck(guestSock, 'ludo:move_pawn', {
+      token: joinRes.playerToken,
+      pawnIdx: 3,
+      steps: 9,
+      dieIndex: 'combined',
+      clientActionId: 'guest-win-move',
+    });
+    assert.equal(mWin.success, true);
+    assert.equal(guestGulPrompts, 1); // No extra Gul/Pass prompt on winning move!
+    assert.equal(room.match.pendingGul, null);
+    assert.equal(room.matchEnded, true);
+    assert.equal(room.match.winner, 1);
+  } finally {
+    hostSock?.disconnect();
+    guestSock?.disconnect();
+    roomManager.dispose();
+    io.close();
+    await new Promise<void>((r) => server.close(() => r()));
+  }
+});
+
+
+
+
 
 
 

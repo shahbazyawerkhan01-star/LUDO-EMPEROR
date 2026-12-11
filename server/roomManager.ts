@@ -15,15 +15,22 @@ import {
   decrementSeatGrudge,
   evaluateCaptureObligation,
   evaluateRivalryState,
+  evaluateTurnRollOutcome,
   executePawnMove,
+  MAX_NO_MOVE_DOUBLE6_REROLLS,
+  getContestedStackNodeAtPos,
   getPawnPath,
   getPlayerRankings,
   isLoneTokenOnTrack,
+  mergeContestedStackNode,
   pickBestAIMove,
   recordCaptureGrudge,
+  resolveAbandonedStackCaptures,
+  resolveMidTurnCaptureUpdate,
   rollDicePair,
   shouldPromptGulChoice,
   type CaptureCandidate,
+  type ContestedStackNode,
   type ExtraTurnReason,
   type GrudgeEntry,
   type PawnState,
@@ -81,6 +88,7 @@ export interface AuthoritativeMatchState {
   playerStats: PlayerStats[];
   extraTurnEarned: boolean;
   extraTurnReason: ExtraTurnReason;
+  noMoveDouble6Streak: number;
   lucky7UsedThisTurn: boolean;
   turnCapturedPawn: boolean;
   turnStartCaptures: CaptureCandidate[];
@@ -89,6 +97,8 @@ export interface AuthoritativeMatchState {
   turnCandidatePawns: number[];
   turnMidTurnMissedCandidates: number[];
   turnCapturingPawns: number[];
+  turnPendingSecondCapturePawns: number[];
+  turnContestedStackNodes: ContestedStackNode[];
   turnSecondsLeft: number;
   turnExpiresAt: number | null;
   turnAutoPlay: boolean;
@@ -103,6 +113,15 @@ export interface VoiceParticipant {
   seatIndex: number;
   name: string;
   isMuted: boolean;
+}
+
+export interface ModerationReportRecord {
+  roomCode: string;
+  reporterSeat: number;
+  targetSeat: number;
+  reason: string;
+  details?: string;
+  timestamp: number;
 }
 
 export interface LudoRoom {
@@ -121,6 +140,9 @@ export interface LudoRoom {
     duration: 60 | 90 | 120 | 0;
   };
   seats: Record<number, RoomSeat>;
+  seatBlocks: Record<number, number[]>;
+  reportCooldowns: Map<number, number>;
+  moderationReports: ModerationReportRecord[];
   voiceParticipants: Map<string, VoiceParticipant>;
   match: AuthoritativeMatchState | null;
   actionSeq: number;
@@ -152,6 +174,13 @@ const MIN_SOCKET_ACTION_GAP_MS = 120;
 const AI_DIALOGUE_LINE_COUNT = AI_EVENT_LINE_COUNT;
 const MAX_PUBLIC_VOICE_BYTES = 80_000;
 const MAX_WHISPER_VOICE_BYTES = 60_000;
+const REPORT_COOLDOWN_MS = 15_000;
+const ALLOWED_REPORT_REASONS = new Set([
+  'Abusive Voice / Audio',
+  'Harassment / Bullying',
+  'Inappropriate Chat',
+  'Spam / Disruptive',
+]);
 
 const RESERVED_NAMES = new Set([
   'admin',
@@ -431,12 +460,34 @@ export class RoomManager {
       timerConfig: room.timerConfig,
       startedAt: room.startedAt,
       seats: seatsOut,
+      seatBlocks: room.seatBlocks,
       voiceParticipants: this.getVoiceParticipantsList(room),
       match: room.match,
       actionSeq: room.actionSeq,
       serverTime: Date.now(),
       messageCount: room.messageCount,
     };
+  }
+
+  private isBilateralBlocked(room: LudoRoom, seatA: number, seatB: number): boolean {
+    if (seatA === seatB) return false;
+    const listA = room.seatBlocks?.[seatA] || [];
+    const listB = room.seatBlocks?.[seatB] || [];
+    return listA.includes(seatB) || listB.includes(seatA);
+  }
+
+  private emitToUnblockedRoomSeats(
+    room: LudoRoom,
+    senderSeat: number,
+    event: string,
+    payload: unknown,
+  ): void {
+    for (let i = 0; i < 5; i++) {
+      const seat = room.seats[i];
+      if (!seat || seat.isAI || !seat.connected || !seat.socketId) continue;
+      if (this.isBilateralBlocked(room, senderSeat, i)) continue;
+      this.io.to(seat.socketId).emit(event, payload);
+    }
   }
 
   private getVoiceParticipantsList(room: LudoRoom): VoiceParticipant[] {
@@ -466,6 +517,8 @@ export class RoomManager {
       this.io.to(`ludo:${room.code}`).emit('ludo:state_sync', {
         matchState: room.match,
         seats: state.seats,
+        fillBots: room.fillBots,
+        secretWhispers: room.secretWhispers,
         timerConfig: room.timerConfig,
         hostSeatIndex: room.hostSeatIndex,
         startedAt: room.startedAt,
@@ -595,6 +648,17 @@ export class RoomManager {
     }
 
     // Case 4: Already rolled and no legal moves remain -> advance turn cleanly
+    if (m.turnContestedStackNodes && m.turnContestedStackNodes.length > 0) {
+      resolveAbandonedStackCaptures(
+        m.pawns,
+        seatIdx,
+        m.turnContestedStackNodes,
+        true,
+        m.movesAvailable,
+        m.dice,
+      );
+      m.turnContestedStackNodes = [];
+    }
     this.advanceTurn(room);
   }
 
@@ -624,33 +688,33 @@ export class RoomManager {
       seat.wishRollsRemaining = Math.max(0, seat.wishRollsRemaining - 1);
     }
 
-    m.dice = [d1, d2];
-    m.lucky7UsedThisTurn = false;
+    const rollOutcome = evaluateTurnRollOutcome(
+      m.pawns,
+      seatIdx,
+      [d1, d2],
+      m.noMoveDouble6Streak || 0,
+    );
+    m.dice = rollOutcome.finalDice;
+    m.lucky7UsedThisTurn = rollOutcome.lucky7Applied;
     m.turnCapturedPawn = false;
-    m.extraTurnEarned = d1 === 6 && d2 === 6;
-    m.extraTurnReason = d1 === 6 && d2 === 6 ? 'double6' : null;
-
-    const lucky7 = applyLucky7IfEligible(m.pawns, seatIdx, m.dice, false);
-    if (lucky7.applied) {
-      m.dice = lucky7.dice;
-      m.lucky7UsedThisTurn = true;
-      m.extraTurnEarned = true;
-      m.extraTurnReason = 'lucky7';
-    }
-
-    m.movesAvailable = [m.dice[0], m.dice[1]];
+    m.extraTurnEarned = rollOutcome.extraTurnEarned;
+    m.extraTurnReason = rollOutcome.extraTurnReason;
+    m.noMoveDouble6Streak = rollOutcome.nextNoMoveDouble6Streak;
+    m.movesAvailable = rollOutcome.movesAvailable;
     m.hasRolled = true;
-    const ob = evaluateCaptureObligation(m.pawns, seatIdx, m.movesAvailable, m.dice);
+    const ob = rollOutcome.obligation;
     m.turnStartCaptures = [...ob.singleCaptures, ...ob.combinedCaptures];
-    m.turnRequiredCaptures = ob.requiredCaptures;
+    m.turnRequiredCaptures = rollOutcome.hasMoves ? ob.requiredCaptures : 0;
     m.turnCapturesMade = 0;
-    m.turnCandidatePawns = ob.candidatePawns;
+    m.turnCandidatePawns = rollOutcome.hasMoves ? ob.candidatePawns : [];
     m.turnMidTurnMissedCandidates = [];
     m.turnCapturingPawns = [];
+    m.turnPendingSecondCapturePawns = [];
+    m.turnContestedStackNodes = [];
     const autoPrefix = m.turnAutoPlay ? '⏱️ Auto-play: ' : '';
-    m.lastEventText = lucky7.applied
+    m.lastEventText = rollOutcome.lucky7Applied
       ? `${autoPrefix}✨ ${seat?.name || 'Player'} triggered Lucky 7 -> 6 + 6!`
-      : d1 === 6 && d2 === 6
+      : m.dice[0] === 6 && m.dice[1] === 6
         ? `${autoPrefix}🔥 ${seat?.name || 'Player'} rolled Double 6!`
         : `${autoPrefix}${seat?.name || 'Player'} rolled ${m.dice[0]} & ${m.dice[1]}`;
 
@@ -658,7 +722,7 @@ export class RoomManager {
     this.io.to(`ludo:${room.code}`).emit('ludo:dice_roll', {
       dice: m.dice,
       player: seatIdx,
-      isLucky7: lucky7.applied,
+      isLucky7: rollOutcome.lucky7Applied,
       isAutoPlay: m.turnAutoPlay,
       usedWish: canUseWishNow && !!seat?.wishUsed,
       actionSeq: rollSeq,
@@ -667,7 +731,7 @@ export class RoomManager {
     });
 
     if (seat?.isAI || seat?.tempBotTakeover) {
-      const rollEvent = lucky7.applied
+      const rollEvent = rollOutcome.lucky7Applied
         ? 'lucky7'
         : m.dice[0] === 6 && m.dice[1] === 6
           ? 'lucky_roll'
@@ -678,8 +742,10 @@ export class RoomManager {
     this.broadcastRoom(room);
 
     const roomCode = room.code;
-    if (!canAnyPawnMove(m.pawns, seatIdx, m.movesAvailable, m.dice)) {
-      m.lastEventText = `${autoPrefix}${seat?.name || 'Player'}: No usable moves!`;
+    if (!rollOutcome.hasMoves) {
+      m.lastEventText = rollOutcome.cappedDouble6Loop
+        ? `${autoPrefix}${seat?.name || 'Player'}: Double-6 limit (${MAX_NO_MOVE_DOUBLE6_REROLLS}x) — passing turn!`
+        : `${autoPrefix}${seat?.name || 'Player'}: No usable moves!`;
       this.broadcastRoom(room);
       this.clearRoomTimers(room);
       const noMovesDelay = m.turnAutoPlay ? this.autoPlayRollDelayMs : Math.max(900, this.turnPassDelayMs);
@@ -758,6 +824,7 @@ export class RoomManager {
 
     const startPos = currPawn.pos;
     const preRivalry = evaluateRivalryState(m.pawns, -1);
+    const originContested = getContestedStackNodeAtPos(m.pawns, seatIdx, startPos);
 
     const outcome = executePawnMove(
       m.pawns,
@@ -769,6 +836,10 @@ export class RoomManager {
       m.movesAvailable,
     );
     if (!outcome.moved) return;
+
+    const contestedNodes = originContested
+      ? mergeContestedStackNode(m.turnContestedStackNodes || [], originContested)
+      : [...(m.turnContestedStackNodes || [])];
 
     if (outcome.reachedCenterHome) {
       m.extraTurnEarned = true;
@@ -863,6 +934,23 @@ export class RoomManager {
     }
 
     const canMoveRemaining = m.movesAvailable.length > 0 && canAnyPawnMove(m.pawns, seatIdx, m.movesAvailable, m.dice);
+    const abandonRes = resolveAbandonedStackCaptures(
+      m.pawns,
+      seatIdx,
+      contestedNodes,
+      !canMoveRemaining,
+      m.movesAvailable,
+      m.dice,
+    );
+    m.turnContestedStackNodes = !canMoveRemaining ? [] : abandonRes.remainingNodes;
+    if (abandonRes.captured.length > 0) {
+      const abandonLabel = `💥 ${seat?.name || 'Player'} abandoned ${abandonRes.captured.length} token(s) under enemy stack — auto-captured!`;
+      m.lastEventText =
+        outcome.capturedVictims.length > 0 || outcome.reachedCenterHome
+          ? `${m.lastEventText} (${abandonRes.captured.length} abandoned token(s) auto-captured!)`
+          : abandonLabel;
+    }
+
     const roomCode = room.code;
     if (!canMoveRemaining) {
       const penalizedPawns = checkCompulsoryCapturePenalties(
@@ -874,12 +962,16 @@ export class RoomManager {
         m.turnCandidatePawns,
         m.turnMidTurnMissedCandidates,
         m.turnCapturingPawns,
+        m.turnPendingSecondCapturePawns,
       );
+      m.turnPendingSecondCapturePawns = [];
       if (penalizedPawns.length > 0) {
+        m.extraTurnEarned = false;
+        m.extraTurnReason = null;
         m.lastEventText =
           penalizedPawns.length > 1
-            ? `⚠️ ${seat?.name || 'Player'} missed a compulsory capture — ${penalizedPawns.length} tokens sent back to base!`
-            : `⚠️ ${seat?.name || 'Player'} missed a compulsory capture — token sent back to base!`;
+            ? `⚠️ ${seat?.name || 'Player'} missed a compulsory capture — ${penalizedPawns.length} token(s) sent back to base!`
+            : `⚠️ ${seat?.name || 'Player'} missed a compulsory capture — 1 token(s) sent back to base!`;
         if (seat?.isAI || seat?.tempBotTakeover) {
           this.emitAiDialogue(room, seatIdx, 'penalty');
         }
@@ -894,27 +986,29 @@ export class RoomManager {
         this.advanceTurn(activeRoom);
       }, passDelay);
     } else {
-      const nextOb = evaluateCaptureObligation(m.pawns, seatIdx, m.movesAvailable, m.dice);
+      const turnStartSingles = m.turnStartCaptures.filter((c) => c.diceIndices.length === 1);
+      const midUpdate = resolveMidTurnCaptureUpdate(
+        m.pawns,
+        seatIdx,
+        m.movesAvailable,
+        m.dice,
+        m.turnRequiredCaptures,
+        m.turnCapturesMade,
+        m.turnCandidatePawns,
+        m.turnMidTurnMissedCandidates,
+        turnStartSingles,
+      );
+      const nextOb = midUpdate.nextOb;
       const moreCaps = [...nextOb.singleCaptures, ...nextOb.combinedCaptures];
       for (const rc of moreCaps) {
         if (!m.turnStartCaptures.some((c) => c.pawnIdx === rc.pawnIdx)) {
           m.turnStartCaptures.push(rc);
         }
       }
-      if (m.turnCapturesMade === 0 && nextOb.requiredCaptures > 0) {
-        m.turnRequiredCaptures = Math.max(m.turnRequiredCaptures, nextOb.requiredCaptures) as 0 | 1 | 2;
-        for (const cp of nextOb.candidatePawns) {
-          if (!m.turnCandidatePawns.includes(cp)) m.turnCandidatePawns.push(cp);
-        }
-      } else if (m.turnCapturesMade > 0 && nextOb.requiredCaptures > 0) {
-        m.turnRequiredCaptures = Math.max(
-          m.turnRequiredCaptures,
-          m.turnCapturesMade + nextOb.requiredCaptures,
-        ) as 0 | 1 | 2;
-        m.turnMidTurnMissedCandidates = Array.from(
-          new Set([...m.turnMidTurnMissedCandidates, ...nextOb.candidatePawns]),
-        );
-      }
+      m.turnRequiredCaptures = midUpdate.requiredCaptures;
+      m.turnCandidatePawns = midUpdate.candidatePawns;
+      m.turnMidTurnMissedCandidates = midUpdate.midTurnMissedCandidates;
+      m.turnPendingSecondCapturePawns = midUpdate.pendingSecondCapturePawns;
       this.broadcastRoom(room);
       if (m.turnAutoPlay) {
         this.scheduleAutoPlayMove(room, seatIdx, this.autoPlayMoveDelayMs);
@@ -942,6 +1036,18 @@ export class RoomManager {
       ? `⏱️ ${seatName} timed out — auto-passed Gul entry!`
       : `${seatName} passed the Gul entry.`;
     const canMoveRemaining = m.movesAvailable.length > 0 && canAnyPawnMove(m.pawns, seatIdx, m.movesAvailable, m.dice);
+    const abandonRes = resolveAbandonedStackCaptures(
+      m.pawns,
+      seatIdx,
+      m.turnContestedStackNodes || [],
+      !canMoveRemaining,
+      m.movesAvailable,
+      m.dice,
+    );
+    m.turnContestedStackNodes = !canMoveRemaining ? [] : abandonRes.remainingNodes;
+    if (abandonRes.captured.length > 0) {
+      m.lastEventText = `💥 ${seatName} abandoned ${abandonRes.captured.length} token(s) under enemy stack — auto-captured!`;
+    }
 
     if (!canMoveRemaining) {
       const penalizedPawns = checkCompulsoryCapturePenalties(
@@ -953,12 +1059,16 @@ export class RoomManager {
         m.turnCandidatePawns,
         m.turnMidTurnMissedCandidates,
         m.turnCapturingPawns,
+        m.turnPendingSecondCapturePawns,
       );
+      m.turnPendingSecondCapturePawns = [];
       if (penalizedPawns.length > 0) {
+        m.extraTurnEarned = false;
+        m.extraTurnReason = null;
         m.lastEventText =
           penalizedPawns.length > 1
-            ? `⚠️ ${seatName} missed a compulsory capture — ${penalizedPawns.length} tokens sent back to base!`
-            : `⚠️ ${seatName} missed a compulsory capture — token sent back to base!`;
+            ? `⚠️ ${seatName} missed a compulsory capture — ${penalizedPawns.length} token(s) sent back to base!`
+            : `⚠️ ${seatName} missed a compulsory capture — 1 token(s) sent back to base!`;
         if (seat?.isAI || seat?.tempBotTakeover) {
           this.emitAiDialogue(room, seatIdx, 'penalty');
         }
@@ -999,6 +1109,9 @@ export class RoomManager {
     m.movesAvailable = [];
     m.extraTurnEarned = false;
     m.extraTurnReason = null;
+    if (!keepSame) {
+      m.noMoveDouble6Streak = 0;
+    }
     m.lucky7UsedThisTurn = false;
     m.turnCapturedPawn = false;
     m.turnStartCaptures = [];
@@ -1007,6 +1120,8 @@ export class RoomManager {
     m.turnCandidatePawns = [];
     m.turnMidTurnMissedCandidates = [];
     m.turnCapturingPawns = [];
+    m.turnPendingSecondCapturePawns = [];
+    m.turnContestedStackNodes = [];
     m.pendingGul = null;
     m.turnAutoPlay = false;
     this.resetTurnExpiry(room);
@@ -1198,7 +1313,7 @@ export class RoomManager {
         const wish = this.sanitizeWish(payload?.wish);
         const timerConfig = this.sanitizeTimerConfig(payload?.timerConfig);
         const fillBots = payload?.fillBots !== undefined ? !!payload.fillBots : true;
-        const secretWhispers = !!payload?.secretWhispers;
+        const secretWhispers = payload?.secretWhispers === true;
 
         const room: LudoRoom = {
           code,
@@ -1224,6 +1339,9 @@ export class RoomManager {
           lastDialogueLineIdx: new Map(),
           grudges: createEmptyGrudges(),
           dethroneAlertedLeaders: new Set<number>(),
+          seatBlocks: { 0: [], 1: [], 2: [], 3: [], 4: [] },
+          reportCooldowns: new Map(),
+          moderationReports: [],
           voiceParticipants: new Map(),
           seats: {
             0: {
@@ -1483,6 +1601,124 @@ export class RoomManager {
       }
     });
 
+    socket.on('ludo:request_sync', (payload, callback) => {
+      const auth = this.verifySender(socket, payload?.token);
+      if (!auth) {
+        return callback?.({ success: false, error: 'Room session expired or invalid' });
+      }
+      const { room, seat, seatIdx } = auth;
+      seat.socketId = socket.id;
+      seat.connected = true;
+      socket.join(`ludo:${room.code}`);
+      room.lastActivity = Date.now();
+      return callback?.({
+        success: true,
+        roomCode: room.code,
+        seatIndex: seatIdx,
+        roomState: this.getSanitizedRoomState(room),
+      });
+    });
+
+    socket.on('ludo:leave_room', (payload, callback) => {
+      const auth = this.verifySender(socket, payload?.token);
+      if (!auth) {
+        socket.data.ludoRoomCode = undefined;
+        socket.data.ludoSeat = undefined;
+        socket.data.ludoToken = undefined;
+        return callback?.({ success: true });
+      }
+      const { room, seat, seatIdx } = auth;
+      const code = room.code;
+
+      const grace = room.disconnectGraceTimers.get(seatIdx);
+      if (grace) {
+        clearTimeout(grace);
+        room.disconnectGraceTimers.delete(seatIdx);
+      }
+
+      const removedVoice = room.voiceParticipants.get(socket.id);
+      if (removedVoice) {
+        room.voiceParticipants.delete(socket.id);
+        const participants = this.getVoiceParticipantsList(room);
+        this.io.to(`ludo:${code}`).emit('voice:leave', {
+          socketId: socket.id,
+          seatIndex: removedVoice.seatIndex,
+          participants,
+        });
+        this.broadcastVoiceParticipants(room);
+      }
+
+      socket.leave(`ludo:${code}`);
+      socket.data.ludoRoomCode = undefined;
+      socket.data.ludoSeat = undefined;
+      socket.data.ludoToken = undefined;
+      if (socketCreatedRoom === code) {
+        socketCreatedRoom = null;
+      }
+
+      if (!room.started) {
+        delete room.seats[seatIdx];
+        if (seatIdx === room.hostSeatIndex) {
+          const replacement = Object.values(room.seats).find(
+            (s) => s && !s.isAI && s.connected,
+          );
+          if (replacement) {
+            room.hostSeatIndex = replacement.seatIndex;
+            room.hostSocketId = replacement.socketId;
+          }
+        }
+        const anyHumans = Object.values(room.seats).some((s) => s && !s.isAI && s.connected);
+        if (!anyHumans) {
+          this.clearRoomTimers(room);
+          for (const t of room.disconnectGraceTimers.values()) clearTimeout(t);
+          room.disconnectGraceTimers.clear();
+          if (room.emptyDeletionTimer) {
+            clearTimeout(room.emptyDeletionTimer);
+            room.emptyDeletionTimer = null;
+          }
+          this.rooms.delete(code);
+        } else {
+          this.broadcastRoom(room);
+        }
+      } else {
+        seat.connected = false;
+        seat.socketId = null;
+        const anyHumans = Object.values(room.seats).some(
+          (s) => s && !s.isAI && !s.tempBotTakeover && s.connected,
+        );
+        if (!anyHumans) {
+          this.clearRoomTimers(room);
+          for (const t of room.disconnectGraceTimers.values()) clearTimeout(t);
+          room.disconnectGraceTimers.clear();
+          if (room.emptyDeletionTimer) {
+            clearTimeout(room.emptyDeletionTimer);
+            room.emptyDeletionTimer = null;
+          }
+          this.rooms.delete(code);
+        } else if (!room.matchEnded) {
+          seat.tempBotTakeover = true;
+          seat.isAI = true;
+          if (room.match) {
+            room.match.lastEventText = `🚪 ${seat.name} left — Bot took over seat.`;
+            if (room.match.pendingGul && room.match.pendingGul.seatIdx === seatIdx) {
+              this.performAuthoritativePassGul(room, true);
+            } else if (room.match.currentPlayer === seatIdx && !room.match.turnAutoPlay) {
+              this.scheduleNextAIAction(room);
+              this.broadcastRoom(room);
+            } else {
+              this.broadcastRoom(room);
+            }
+          } else {
+            this.broadcastRoom(room);
+          }
+        } else {
+          this.broadcastRoom(room);
+        }
+      }
+
+      callback?.({ success: true });
+    });
+
     socket.on('ludo:toggle_ready', (payload) => {
       const auth = this.verifySender(socket, payload?.token);
       if (!auth || auth.room.started) return;
@@ -1655,6 +1891,7 @@ export class RoomManager {
         playerStats: createInitialPlayerStats(),
         extraTurnEarned: false,
         extraTurnReason: null,
+        noMoveDouble6Streak: 0,
         lucky7UsedThisTurn: false,
         turnCapturedPawn: false,
         turnStartCaptures: [],
@@ -1663,6 +1900,8 @@ export class RoomManager {
         turnCandidatePawns: [],
         turnMidTurnMissedCandidates: [],
         turnCapturingPawns: [],
+        turnPendingSecondCapturePawns: [],
+        turnContestedStackNodes: [],
         turnSecondsLeft: room.timerConfig.enabled ? room.timerConfig.duration : 0,
         turnExpiresAt:
           room.timerConfig.enabled && room.timerConfig.duration > 0
@@ -1681,6 +1920,8 @@ export class RoomManager {
       this.io.to(`ludo:${room.code}`).emit('ludo:match_started', {
         seats: state.seats,
         matchState: room.match,
+        fillBots: room.fillBots,
+        secretWhispers: room.secretWhispers,
         timerConfig: room.timerConfig,
         hostSeatIndex: room.hostSeatIndex,
         startedAt: room.startedAt,
@@ -1739,7 +1980,7 @@ export class RoomManager {
       const steps = Number(payload?.steps);
       const dieIndex = payload?.dieIndex === 'combined' ? 'combined' : Number(payload?.dieIndex);
       if (!Number.isInteger(pawnIdx) || pawnIdx < 0 || pawnIdx > 3) {
-        return callback?.({ success: false, error: 'Invalid pawn index' });
+        return callback?.({ success: false, error: 'Invalid token index' });
       }
       auth.seat.lastActionTime = now;
       auth.room.lastActivity = now;
@@ -1794,7 +2035,7 @@ export class RoomManager {
       const cleanText = payload.text.replace(/[<>]/g, '').trim().slice(0, 120);
       if (!cleanText) return;
       auth.room.lastActivity = now;
-      this.io.to(`ludo:${auth.room.code}`).emit('ludo:chat', {
+      this.emitToUnblockedRoomSeats(auth.room, auth.seatIdx, 'ludo:chat', {
         sender: auth.seat.name,
         text: cleanText,
         seatIndex: auth.seatIdx,
@@ -1809,7 +2050,7 @@ export class RoomManager {
       const now = Date.now();
       if (now - auth.seat.lastActionTime < 250) return;
       auth.seat.lastActionTime = now;
-      this.io.to(`ludo:${auth.room.code}`).emit('ludo:reaction', {
+      this.emitToUnblockedRoomSeats(auth.room, auth.seatIdx, 'ludo:reaction', {
         seatIndex: auth.seatIdx,
         emoji: payload.emoji.slice(0, 8),
       });
@@ -1835,7 +2076,7 @@ export class RoomManager {
       const duration = this.estimateAudioDurationSeconds(audioBuf.byteLength, 7, audioBuf);
       auth.seat.lastVoiceTime = now;
       auth.room.lastActivity = now;
-      this.io.to(`ludo:${auth.room.code}`).emit('ludo:voice', {
+      this.emitToUnblockedRoomSeats(auth.room, auth.seatIdx, 'ludo:voice', {
         sender: auth.seat.name,
         seatIndex: auth.seatIdx,
         audio: audioBuf,
@@ -1884,14 +2125,25 @@ export class RoomManager {
       }
 
       const validTargets: RoomSeat[] = [];
+      let blockedCount = 0;
       for (const targetIdx of targetIndices) {
         const seat = auth.room.seats[targetIdx];
         if (seat && !seat.isAI && seat.connected && seat.socketId) {
-          validTargets.push(seat);
+          if (this.isBilateralBlocked(auth.room, auth.seatIdx, targetIdx)) {
+            blockedCount++;
+          } else {
+            validTargets.push(seat);
+          }
         }
       }
       if (validTargets.length === 0) {
-        return callback?.({ success: false, error: 'Target player is a bot or disconnected' });
+        return callback?.({
+          success: false,
+          error:
+            blockedCount > 0
+              ? 'Blocked between players — whisper not sent'
+              : 'Target player is a bot or disconnected',
+        });
       }
 
       const mimeType = this.sanitizeAudioMimeType(payload?.mimeType, payload?.clip);
@@ -1914,7 +2166,7 @@ export class RoomManager {
 
       // Transparent room notice (metadata only, never audio) unless Host enabled Secret Whispers
       if (!auth.room.secretWhispers) {
-        this.io.to(`ludo:${auth.room.code}`).emit('ludo:whisper_notice', {
+        this.emitToUnblockedRoomSeats(auth.room, auth.seatIdx, 'ludo:whisper_notice', {
           fromSeat: auth.seatIdx,
           senderName: auth.seat.name,
           toSeats: validTargets.map((t) => t.seatIndex),
@@ -1924,6 +2176,83 @@ export class RoomManager {
       }
 
       callback?.({ success: true, duration, deliveredTo: validTargets.map((t) => t.seatIndex) });
+    });
+
+    // Family-safe player block & report controls (supports all 5 seats 0..4)
+    socket.on('ludo:block_seat', (payload, callback) => {
+      const auth = this.verifySender(socket, payload?.token);
+      if (!auth || auth.seat.isAI) {
+        return callback?.({ success: false, error: 'Unauthorized action' });
+      }
+      const targetSeat = Number(payload?.targetSeat);
+      if (!Number.isInteger(targetSeat) || targetSeat < 0 || targetSeat >= 5 || targetSeat === auth.seatIdx) {
+        return callback?.({ success: false, error: 'Invalid player seat' });
+      }
+      const list = auth.room.seatBlocks[auth.seatIdx] || [];
+      if (!list.includes(targetSeat)) {
+        auth.room.seatBlocks[auth.seatIdx] = [...list, targetSeat];
+      }
+      auth.room.lastActivity = Date.now();
+      this.broadcastRoom(auth.room);
+      callback?.({ success: true, seatBlocks: auth.room.seatBlocks });
+    });
+
+    socket.on('ludo:unblock_seat', (payload, callback) => {
+      const auth = this.verifySender(socket, payload?.token);
+      if (!auth || auth.seat.isAI) {
+        return callback?.({ success: false, error: 'Unauthorized action' });
+      }
+      const targetSeat = Number(payload?.targetSeat);
+      if (!Number.isInteger(targetSeat) || targetSeat < 0 || targetSeat >= 5 || targetSeat === auth.seatIdx) {
+        return callback?.({ success: false, error: 'Invalid player seat' });
+      }
+      const list = auth.room.seatBlocks[auth.seatIdx] || [];
+      auth.room.seatBlocks[auth.seatIdx] = list.filter((s) => s !== targetSeat);
+      auth.room.lastActivity = Date.now();
+      this.broadcastRoom(auth.room);
+      callback?.({ success: true, seatBlocks: auth.room.seatBlocks });
+    });
+
+    socket.on('ludo:report_seat', (payload, callback) => {
+      const auth = this.verifySender(socket, payload?.token);
+      if (!auth || auth.seat.isAI) {
+        return callback?.({ success: false, error: 'Unauthorized action' });
+      }
+      const targetSeat = Number(payload?.targetSeat);
+      if (!Number.isInteger(targetSeat) || targetSeat < 0 || targetSeat >= 5 || targetSeat === auth.seatIdx) {
+        return callback?.({ success: false, error: 'Invalid player seat' });
+      }
+      const reason = typeof payload?.reason === 'string' ? payload.reason.trim() : '';
+      if (!ALLOWED_REPORT_REASONS.has(reason)) {
+        return callback?.({ success: false, error: 'Please select a valid report reason' });
+      }
+      const now = Date.now();
+      const lastReportAt = auth.room.reportCooldowns.get(auth.seatIdx) || 0;
+      if (now - lastReportAt < REPORT_COOLDOWN_MS) {
+        const waitSec = Math.max(1, Math.ceil((REPORT_COOLDOWN_MS - (now - lastReportAt)) / 1000));
+        return callback?.({
+          success: false,
+          error: `Please wait ${waitSec}s before submitting another report`,
+        });
+      }
+      const cleanDetails =
+        typeof payload?.details === 'string'
+          ? payload.details.replace(/[<>]/g, '').trim().slice(0, 160)
+          : '';
+      auth.room.reportCooldowns.set(auth.seatIdx, now);
+      auth.room.moderationReports.push({
+        roomCode: auth.room.code,
+        reporterSeat: auth.seatIdx,
+        targetSeat,
+        reason,
+        ...(cleanDetails ? { details: cleanDetails } : {}),
+        timestamp: now,
+      });
+      if (auth.room.moderationReports.length > 50) {
+        auth.room.moderationReports.shift();
+      }
+      auth.room.lastActivity = now;
+      callback?.({ success: true });
     });
 
     // =========================================================================
@@ -2021,6 +2350,9 @@ export class RoomManager {
       if (!targetSeat || !targetSeat.socketId) {
         return callback?.({ success: false, error: 'Target peer not in same room' });
       }
+      if (this.isBilateralBlocked(auth.room, auth.seatIdx, targetSeat.seatIndex)) {
+        return callback?.({ success: false, error: 'Blocked between players' });
+      }
       auth.room.lastActivity = Date.now();
       this.io.to(targetSeat.socketId).emit('voice:offer', {
         fromSocketId: socket.id,
@@ -2045,6 +2377,9 @@ export class RoomManager {
       if (!targetSeat || !targetSeat.socketId) {
         return callback?.({ success: false, error: 'Target peer not in same room' });
       }
+      if (this.isBilateralBlocked(auth.room, auth.seatIdx, targetSeat.seatIndex)) {
+        return callback?.({ success: false, error: 'Blocked between players' });
+      }
       auth.room.lastActivity = Date.now();
       this.io.to(targetSeat.socketId).emit('voice:answer', {
         fromSocketId: socket.id,
@@ -2068,6 +2403,9 @@ export class RoomManager {
       const targetSeat = this.findActiveRoomPeer(auth.room, payload.targetSocketId);
       if (!targetSeat || !targetSeat.socketId) {
         return callback?.({ success: false, error: 'Target peer not in same room' });
+      }
+      if (this.isBilateralBlocked(auth.room, auth.seatIdx, targetSeat.seatIndex)) {
+        return callback?.({ success: false, error: 'Blocked between players' });
       }
       auth.room.lastActivity = Date.now();
       this.io.to(targetSeat.socketId).emit('voice:ice', {

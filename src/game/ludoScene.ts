@@ -24,6 +24,15 @@ import {
   type MarvelHeroArchetypeId,
 } from './characterTokens';
 import {
+  buildTileStackLayout,
+  occupantKey,
+  pickBestTappedPawn,
+  project3DTurnArrowFaces,
+  type TapCandidate,
+  type TileOccupant,
+  type TileSlotAssignment,
+} from './tokenStacking';
+import {
   createEnvironmentFloorTexture,
   createEnvironmentSkyTexture,
 } from './environments';
@@ -47,7 +56,6 @@ import {
   getLegalMoves,
   getPawnPath,
   getPlayerColor,
-  isLoneTokenOnTrack,
   PAWN_ASSET_URLS,
   resolvePawnTapMove,
   resolveSeatDicePalette,
@@ -128,12 +136,18 @@ interface AnimPawn {
   smokeTimer: number;
   turboSkidActive: boolean;
   wasMovingForward: boolean;
+  isMovableNow: boolean;
+  slotScale: number;
+  lastBadgeCount: number;
   container: Container;
   shadow: Graphics;
   ring: Graphics;
   sprite: Sprite | null;
   fallbackGfx: Graphics;
   characterGfx: Graphics;
+  badgeGfx: Graphics;
+  badgeText: Text;
+  arrowGfx: Graphics;
 }
 
 interface SmokeParticle {
@@ -837,7 +851,7 @@ export class LudoScene {
             if (!ap.sprite) {
               ap.sprite = new Sprite(tex);
               ap.sprite.anchor.set(0.5, 0.82);
-              ap.container.addChild(ap.sprite);
+              ap.container.addChildAt(ap.sprite, 0);
             } else {
               ap.sprite.texture = tex;
             }
@@ -882,7 +896,42 @@ export class LudoScene {
     return true;
   }
 
-  private handlePawnPointerTap(pIdx: number, iIdx: number): void {
+  private handlePawnPointerTap(
+    rawPIdx: number,
+    rawIIdx: number,
+    localTapX?: number,
+    localTapY?: number,
+  ): void {
+    let pIdx = rawPIdx;
+    let iIdx = rawIIdx;
+
+    if (localTapX !== undefined && localTapY !== undefined && this.animPawns.length > 0) {
+      const candidates: TapCandidate[] = [];
+      for (let cp = 0; cp < this.animPawns.length; cp++) {
+        const row = this.animPawns[cp];
+        if (!row) continue;
+        for (let ci = 0; ci < row.length; ci++) {
+          const ap = row[ci];
+          if (!ap) continue;
+          candidates.push({
+            pIdx: cp,
+            iIdx: ci,
+            x: ap.container.x,
+            y: ap.container.y,
+            scale: Math.max(0.45, ap.container.scale.y || 0.84),
+            isMovable: ap.isMovableNow,
+            visible: ap.container.visible,
+          });
+        }
+      }
+      const resolved = pickBestTappedPawn(localTapX, localTapY, candidates, {
+        pIdx: rawPIdx,
+        iIdx: rawIIdx,
+      });
+      pIdx = resolved.pIdx;
+      iIdx = resolved.iIdx;
+    }
+
     const now = performance.now();
     if (
       this.lastPawnTap &&
@@ -933,10 +982,6 @@ export class LudoScene {
         const container = new Container();
         container.eventMode = 'static';
         container.cursor = 'pointer';
-        container.on('pointertap', (e) => {
-          e.stopPropagation();
-          this.handlePawnPointerTap(pIdx, iIdx);
-        });
 
         const ring = new Graphics();
         const shadow = new Graphics();
@@ -944,17 +989,31 @@ export class LudoScene {
         const fallbackGfx = new Graphics();
         const characterGfx = new Graphics();
         characterGfx.visible = false;
-        container.hitArea = {
-          contains: (x: number, y: number) => x >= -24 && x <= 24 && y >= -40 && y <= 18,
-        };
+        const badgeGfx = new Graphics();
+        badgeGfx.visible = false;
+        const badgeText = new Text({
+          text: '',
+          style: {
+            fontFamily: 'system-ui, -apple-system, sans-serif',
+            fontSize: 10,
+            fontWeight: '900',
+            fill: 0xffffff,
+          },
+        });
+        badgeText.anchor.set(0.5);
+        badgeText.visible = false;
+        const arrowGfx = new Graphics();
+        arrowGfx.visible = false;
 
         this.shadowLayer.addChild(shadow);
         this.shadowLayer.addChild(ring);
         container.addChild(fallbackGfx);
         container.addChild(characterGfx);
+        container.addChild(badgeGfx);
+        container.addChild(badgeText);
+        container.addChild(arrowGfx);
 
-        this.pawnLayer.addChild(container);
-        return {
+        const node: AnimPawn = {
           displayPos: -1,
           flightFromPos: -1,
           flightFromX: 0,
@@ -978,13 +1037,38 @@ export class LudoScene {
           smokeTimer: 0,
           turboSkidActive: false,
           wasMovingForward: false,
+          isMovableNow: false,
+          slotScale: 1,
+          lastBadgeCount: 1,
           container,
           shadow,
           ring,
           sprite: null,
           fallbackGfx,
           characterGfx,
+          badgeGfx,
+          badgeText,
+          arrowGfx,
         };
+
+        container.hitArea = {
+          contains: (x: number, y: number) => {
+            const tight = node.slotScale < 0.95;
+            const hx = tight ? 18 : 24;
+            const hyTop = tight ? -34 : -40;
+            const hyBot = tight ? 12 : 18;
+            return x >= -hx && x <= hx && y >= hyTop && y <= hyBot;
+          },
+        };
+
+        container.on('pointertap', (e) => {
+          e.stopPropagation();
+          const localPt = this.boardRoot.toLocal(e.global);
+          this.handlePawnPointerTap(pIdx, iIdx, localPt.x, localPt.y);
+        });
+
+        this.pawnLayer.addChild(container);
+        return node;
       }),
     );
   }
@@ -2283,23 +2367,6 @@ export class LudoScene {
     this.updateFly(frameNowMs, delta);
     this.drawBoardDice3D(frameNowMs, remainDiceFlags, activeIdx);
 
-    // Compute occupancy on board for radial stacking
-    const occupancy = new Map<string, Array<{ pIdx: number; iIdx: number }>>();
-    for (let pIdx = 0; pIdx < 5; pIdx++) {
-      const path = getPawnPath(pIdx);
-      this.snapshot.pawns[pIdx]?.forEach((pawn, iIdx) => {
-        if (pawn.status === 'on-path') {
-          const sq = path[pawn.pos];
-          if (sq && !sq.isHome) {
-            const key = `${sq.arm}-${sq.c}-${sq.r}`;
-            const list = occupancy.get(key) || [];
-            list.push({ pIdx, iIdx });
-            occupancy.set(key, list);
-          }
-        }
-      });
-    }
-
     const ss = BOARD_CONFIG.spaceSize;
     const nowMs = Date.now();
     const canInteract =
@@ -2308,13 +2375,87 @@ export class LudoScene {
       !this.snapshot.isRolling &&
       (!this.snapshot.isOnline || this.snapshot.mySeat === this.snapshot.currentPlayer);
 
-    const drawOrder: Array<{ pIdx: number; iIdx: number; pos: number; projY: number; node: AnimPawn }> = [];
+    const combinedStepsAll = this.snapshot.movesAvailable.reduce((a, b) => a + Number(b), 0);
+    const pawnMovableCache: boolean[][] = Array.from({ length: 5 }, (_, pIdx) =>
+      Array.from({ length: 4 }, (_, iIdx) => {
+        const pawn = this.snapshot!.pawns[pIdx]?.[iIdx];
+        if (!pawn) return false;
+        return (
+          pIdx === this.snapshot!.currentPlayer &&
+          canInteract &&
+          (this.snapshot!.movesAvailable.some((s) =>
+            canMovePawn(
+              this.snapshot!.pawns,
+              pIdx,
+              iIdx,
+              s,
+              this.snapshot!.dice,
+              this.snapshot!.movesAvailable,
+            ),
+          ) ||
+            (pawn.status === 'on-path' &&
+              this.snapshot!.movesAvailable.length > 1 &&
+              canMovePawn(
+                this.snapshot!.pawns,
+                pIdx,
+                iIdx,
+                combinedStepsAll,
+                this.snapshot!.dice,
+                this.snapshot!.movesAvailable,
+              )))
+        );
+      }),
+    );
+
+    // Compute occupancy on board for screen-aligned staggered stacking & multi-seat collapsing
+    const occupancy = new Map<string, TileOccupant[]>();
+    for (let pIdx = 0; pIdx < 5; pIdx++) {
+      const path = getPawnPath(pIdx);
+      this.snapshot.pawns[pIdx]?.forEach((pawn, iIdx) => {
+        if (pawn.status === 'on-path') {
+          const sq = path[pawn.pos];
+          if (sq && !sq.isHome) {
+            const ap = this.animPawns[pIdx]?.[iIdx];
+            const key = `${sq.arm}-${sq.c}-${sq.r}`;
+            const list = occupancy.get(key) || [];
+            const isSettled = ap
+              ? Math.abs(pawn.pos - ap.displayPos) <= 0.08 && !ap.turboSkidActive
+              : true;
+            list.push({
+              pIdx,
+              iIdx,
+              isMovable: Boolean(pawnMovableCache[pIdx]?.[iIdx]),
+              isSettled,
+            });
+            occupancy.set(key, list);
+          }
+        }
+      });
+    }
+
+    const activePrioritySeat =
+      this.snapshot.isOnline && this.snapshot.mySeat !== null && !canInteract
+        ? this.snapshot.mySeat
+        : this.snapshot.currentPlayer;
+
+    const tileLayouts = new Map<string, Map<string, TileSlotAssignment>>();
+    occupancy.forEach((list, tileKey) => {
+      tileLayouts.set(tileKey, buildTileStackLayout(list, activePrioritySeat, ss));
+    });
+
+    const drawOrder: Array<{
+      pIdx: number;
+      iIdx: number;
+      pos: number;
+      projY: number;
+      sortDepth: number;
+      node: AnimPawn;
+    }> = [];
     const groundFlatten = Math.max(0.55, Math.cos(this.getPitchRad()));
 
     for (let pIdx = 0; pIdx < 5; pIdx++) {
       const path = getPawnPath(pIdx);
       const colorHex = this.getPlayerColorHex(pIdx);
-      const isLone = isLoneTokenOnTrack(this.snapshot.pawns, pIdx);
       const combinedSteps = this.snapshot.movesAvailable.reduce((a, b) => a + Number(b), 0);
       const charId = resolveCharacterId(
         this.snapshot.tokenStyle,
@@ -2461,20 +2602,23 @@ export class LudoScene {
 
         let stackX = 0;
         let stackY = 0;
+        let tileSlot: TileSlotAssignment | undefined;
         if (pawn.status === 'on-path') {
           const sq = path[pawn.pos];
           if (sq && !sq.isHome) {
-            const shared = occupancy.get(`${sq.arm}-${sq.c}-${sq.r}`);
-            if (shared && shared.length > 1) {
-              const sIdx = shared.findIndex((s) => s.pIdx === pIdx && s.iIdx === iIdx);
-              if (sIdx >= 0) {
-                const ang = (sIdx / shared.length) * Math.PI * 2 + rotRad;
-                stackX = Math.cos(ang) * ss * 0.25;
-                stackY = Math.sin(ang) * ss * 0.25;
-              }
+            tileSlot = tileLayouts
+              .get(`${sq.arm}-${sq.c}-${sq.r}`)
+              ?.get(occupantKey(pIdx, iIdx));
+            if (tileSlot) {
+              stackX = tileSlot.offsetX;
+              stackY = tileSlot.offsetY;
             }
           }
         }
+        const slotScale = tileSlot ? tileSlot.scale : 1;
+        const badgeCount = tileSlot ? tileSlot.badgeCount : 1;
+        const tileOccupancy = tileSlot ? tileSlot.tileOccupancy : 1;
+        ap.slotScale = slotScale;
 
         const isBallisticArc = isArcLocomotion && diff > 0.02;
         let flightLift = 0;
@@ -2578,22 +2722,27 @@ export class LudoScene {
           ap.flightFromY = ap.renderY;
         }
 
-        const isMovable =
-          pIdx === this.snapshot.currentPlayer &&
-          canInteract &&
-          (this.snapshot.movesAvailable.some((s) =>
-            canMovePawn(this.snapshot!.pawns, pIdx, iIdx, s, this.snapshot!.dice, this.snapshot!.movesAvailable),
-          ) ||
-            (isLone &&
-              this.snapshot.movesAvailable.length > 1 &&
-              canMovePawn(
-                this.snapshot.pawns,
-                pIdx,
-                iIdx,
-                combinedSteps,
-                this.snapshot.dice,
-                this.snapshot.movesAvailable,
-              )));
+        const isMovable = Boolean(pawnMovableCache[pIdx]?.[iIdx]);
+        ap.isMovableNow = isMovable;
+
+        if (tileSlot && !tileSlot.visible) {
+          ap.displayPos = pawn.pos;
+          ap.renderX = target.x + stackX;
+          ap.renderY = target.y + stackY;
+          ap.flightFromX = ap.renderX;
+          ap.flightFromY = ap.renderY;
+          ap.container.visible = false;
+          ap.shadow.visible = false;
+          ap.ring.visible = false;
+          ap.badgeGfx.visible = false;
+          ap.badgeText.visible = false;
+          ap.arrowGfx.visible = false;
+          continue;
+        }
+
+        ap.container.visible = true;
+        ap.shadow.visible = true;
+        ap.ring.visible = true;
 
         const isMarvelHeroPawn = isMarvelHeroCharacter(charId);
         const isJumper = locomotion === 'jump';
@@ -2607,7 +2756,7 @@ export class LudoScene {
 
         const proj = this.projectLocal(ap.renderX, ap.renderY, 0);
 
-        const bodyScale = proj.persp * 0.84;
+        const bodyScale = proj.persp * 0.84 * slotScale;
         ap.container.x = proj.x;
         ap.container.y = proj.y;
         ap.container.scale.set(bodyScale);
@@ -2751,6 +2900,21 @@ export class LudoScene {
             pIdx,
             iIdx,
           );
+        } else if (charId) {
+          // Human Characters get a crisp seat-colored pedestal ring matching Animals & Cosmic Guardians
+          const pedR = 15.8;
+          ap.shadow
+            .ellipse(0, 0, pedR * 1.12, pedR * 1.12 * groundFlatten)
+            .fill({ color: colorHex, alpha: 0.16 });
+          ap.shadow
+            .ellipse(0, 0, 11.2 * hopLiftScale, 11.2 * hopLiftScale * groundFlatten)
+            .fill({ color: 0x000000, alpha: 0.34 * hopLiftScale });
+          ap.shadow
+            .ellipse(0, 0, pedR, pedR * groundFlatten)
+            .stroke({ width: 3.4, color: 0x090d16, alpha: 0.78 });
+          ap.shadow
+            .ellipse(0, 0, pedR, pedR * groundFlatten)
+            .stroke({ width: 2.3, color: colorHex, alpha: 0.96 });
         } else {
           if (isRevving) {
             const burnoutPulse = 0.5 + 0.5 * Math.sin(nowMs * 0.04);
@@ -2758,6 +2922,12 @@ export class LudoScene {
               .ellipse(0, 0, (14.5 + revProgress * 5.5) * hopLiftScale, (14.5 + revProgress * 5.5) * hopLiftScale * groundFlatten)
               .fill({ color: 0xf97316, alpha: 0.2 + burnoutPulse * 0.22 })
               .stroke({ width: 2.2, color: 0xfbbf24, alpha: 0.55 + burnoutPulse * 0.35 });
+          }
+          if (tileOccupancy >= 2) {
+            ap.shadow
+              .ellipse(0, 0, 14.2, 14.2 * groundFlatten)
+              .fill({ color: colorHex, alpha: 0.18 })
+              .stroke({ width: 2.2, color: colorHex, alpha: 0.9 });
           }
           ap.shadow
             .ellipse(0, 0, 11.5 * hopLiftScale, 11.5 * hopLiftScale * groundFlatten)
@@ -2855,7 +3025,7 @@ export class LudoScene {
             ap.sprite.visible = true;
             const tex = this.pawnTextures[pIdx];
             if (tex) {
-              const targetW = ss * 0.88 * 0.8;
+              const targetW = ss * 0.56;
               const scale = targetW / tex.width;
               ap.sprite.scale.set(scale * skidScaleX, scale * skidScaleY);
               ap.sprite.x = skidShakeX;
@@ -2870,27 +3040,105 @@ export class LudoScene {
             ap.fallbackGfx.rotation = skidLeanRad;
             ap.fallbackGfx.clear();
             ap.fallbackGfx
-              .poly([-8.8, 2 - classicLift, 8.8, 2 - classicLift, 5.6, -15.6 - classicLift, -5.6, -15.6 - classicLift])
+              .poly([-7.6, 1.5 - classicLift, 7.6, 1.5 - classicLift, 4.8, -13.4 - classicLift, -4.8, -13.4 - classicLift])
               .fill(colorHex)
-              .stroke({ width: 2, color: 0x0f172a })
-              .circle(0, -19.6 - classicLift, 7.2)
+              .stroke({ width: 1.8, color: 0x0f172a })
+              .circle(0, -16.8 - classicLift, 6.2)
               .fill(colorHex)
-              .stroke({ width: 2, color: 0x0f172a });
+              .stroke({ width: 1.8, color: 0x0f172a });
           }
         }
 
-        drawOrder.push({ pIdx, iIdx, pos: ap.displayPos, projY: proj.y, node: ap });
+        if (badgeCount > 1) {
+          ap.badgeGfx.visible = true;
+          ap.badgeText.visible = true;
+          const bx = 13;
+          const by = -31;
+          ap.badgeGfx.clear();
+          ap.badgeGfx
+            .roundRect(bx - 10, by - 7, 20, 14, 7)
+            .fill({ color: 0x0f172a, alpha: 0.94 })
+            .stroke({ width: 1.8, color: colorHex, alpha: 0.98 });
+          if (ap.lastBadgeCount !== badgeCount) {
+            ap.lastBadgeCount = badgeCount;
+            ap.badgeText.text = `×${badgeCount}`;
+          }
+          ap.badgeText.x = bx;
+          ap.badgeText.y = by;
+          ap.container.setChildIndex(ap.badgeGfx, ap.container.children.length - 3);
+          ap.container.setChildIndex(ap.badgeText, ap.container.children.length - 2);
+        } else {
+          ap.badgeGfx.visible = false;
+          ap.badgeText.visible = false;
+        }
+
+        if (isMovable && !isMovingNow) {
+          ap.arrowGfx.visible = true;
+          const tokenHeadLift = charId ? activeAirLift * 0.65 : bounce + moveJumpLift;
+          const headClearance = isMarvelHero ? -55 : isAnimal ? -47 : charId ? -51 : -35;
+          const bobY = Math.sin(nowMs * 0.0075 + pIdx * 0.8 + iIdx * 0.9) * 3.6;
+          const arrowCounterScale = slotScale < 0.9 ? Math.min(1.24, 1 / Math.max(0.76, slotScale)) : 1.04;
+          const yawRad = Math.sin(nowMs * 0.0032 + iIdx * 0.85) * 0.48;
+
+          ap.arrowGfx.x = 0;
+          ap.arrowGfx.y = headClearance - tokenHeadLift + bobY;
+          ap.arrowGfx.clear();
+
+          // Subtle ground-aligned glow right under the 3D arrow tip
+          ap.arrowGfx
+            .ellipse(0, 4.2 * arrowCounterScale, 6.2 * arrowCounterScale, 2.2 * arrowCounterScale)
+            .fill({ color: colorHex, alpha: 0.28 });
+
+          const faces = project3DTurnArrowFaces(colorHex, yawRad, -0.22, arrowCounterScale);
+          for (const face of faces) {
+            ap.arrowGfx
+              .poly(face.points)
+              .fill({ color: face.fill, alpha: 0.98 })
+              .stroke({
+                width: face.isFrontFacet ? 1.15 : 1.3,
+                color: face.strokeColor,
+                alpha: 0.95,
+              });
+          }
+
+          // Crisp rim highlight along front spine ridge so dark team colors still pop
+          ap.arrowGfx
+            .circle(Math.sin(yawRad) * 2.2 * arrowCounterScale, -10.5 * arrowCounterScale, 1.45 * arrowCounterScale)
+            .fill({ color: 0xffffff, alpha: 0.82 });
+
+          ap.container.setChildIndex(ap.arrowGfx, ap.container.children.length - 1);
+        } else {
+          ap.arrowGfx.visible = false;
+        }
+
+        const crowdedBias = tileOccupancy >= 2 && isMovable ? 6 : 0;
+        drawOrder.push({
+          pIdx,
+          iIdx,
+          pos: ap.displayPos,
+          projY: proj.y,
+          sortDepth: proj.y + crowdedBias,
+          node: ap,
+        });
       }
     }
 
     this.updateAndDrawSmoke(delta);
     this.updateAndDrawFireworks(delta);
 
-    drawOrder.sort((a, b) => (a.projY !== b.projY ? a.projY - b.projY : b.pos - a.pos));
-    drawOrder.forEach((item, idx) => {
-      this.shadowLayer.setChildIndex(item.node.shadow, idx * 2);
-      this.shadowLayer.setChildIndex(item.node.ring, idx * 2 + 1);
-      this.pawnLayer.setChildIndex(item.node.container, idx);
+    drawOrder.sort((a, b) =>
+      a.sortDepth !== b.sortDepth
+        ? a.sortDepth - b.sortDepth
+        : a.projY !== b.projY
+          ? a.projY - b.projY
+          : b.pos - a.pos,
+    );
+    let visibleIdx = 0;
+    drawOrder.forEach((item) => {
+      this.shadowLayer.setChildIndex(item.node.shadow, visibleIdx * 2);
+      this.shadowLayer.setChildIndex(item.node.ring, visibleIdx * 2 + 1);
+      this.pawnLayer.setChildIndex(item.node.container, visibleIdx);
+      visibleIdx += 1;
     });
 
     for (let i = this.reactions.length - 1; i >= 0; i--) {

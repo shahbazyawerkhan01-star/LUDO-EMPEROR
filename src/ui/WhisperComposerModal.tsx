@@ -27,8 +27,14 @@ export const WhisperComposerModal: React.FC = () => {
     onlineSeats,
     isTournament,
     secretWhispers,
+    blockedWhisperSeats,
+    roomSeatBlocks,
     closeWhisperModal,
     appendOutgoingWhisper,
+    blockPlayerSeat,
+    unblockPlayerSeat,
+    openReportModal,
+    openPrivacyModal,
     showToast,
   } = useGameStore();
 
@@ -56,12 +62,20 @@ export const WhisperComposerModal: React.FC = () => {
     return [0, 1, 2, 3, 4].filter((s) => s !== mySeat);
   }, [mySeat]);
 
+  const isBlockedSeat = (seatIdx: number): boolean => {
+    if (blockedWhisperSeats.includes(seatIdx)) return true;
+    if (typeof mySeat === 'number' && roomSeatBlocks) {
+      return !!roomSeatBlocks[mySeat]?.includes(seatIdx) || !!roomSeatBlocks[seatIdx]?.includes(mySeat);
+    }
+    return false;
+  };
+
   const connectedHumanOpponents = useMemo(() => {
     return opponentSeats.filter((s) => {
       const seat = onlineSeats[s];
-      return !!seat && !seat.isAI && !!seat.connected;
+      return !!seat && !seat.isAI && !!seat.connected && !isBlockedSeat(s);
     });
-  }, [opponentSeats, onlineSeats]);
+  }, [opponentSeats, onlineSeats, blockedWhisperSeats, roomSeatBlocks, mySeat]);
 
   const clearTimers = () => {
     if (timerIntervalRef.current) {
@@ -361,7 +375,7 @@ export const WhisperComposerModal: React.FC = () => {
             >
               {secretWhispers
                 ? '🕶️ Hidden Mode (Room cannot see whispers)'
-                : '👁️ Transparent Mode (Room sees who whispered)'}
+                : '👁️ Transparent (Default) • Room sees who whispered'}
             </p>
           </div>
           <button
@@ -371,6 +385,21 @@ export const WhisperComposerModal: React.FC = () => {
             aria-label="Close Whisper Composer"
           >
             ✕
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl border border-[#0297DE]/30 bg-[#05121d]/80 px-3 py-2 text-[11px] text-[#94a3b8]">
+          <span>🎙️ Whispers relay in temporary RAM only — never recorded or stored.</span>
+          <button
+            type="button"
+            onClick={() => {
+              const prevModal = useGameStore.getState().activeModal;
+              closeWhisperModal();
+              openPrivacyModal(prevModal);
+            }}
+            className="cursor-pointer font-bold text-[#38bdf8] underline"
+          >
+            🛡️ Privacy &amp; Data Safety
           </button>
         </div>
 
@@ -403,7 +432,12 @@ export const WhisperComposerModal: React.FC = () => {
             {opponentSeats.map((seatIdx) => {
               const seat = onlineSeats[seatIdx];
               const playerCfg = players[seatIdx];
-              const isHumanConnected = !!seat && !seat.isAI && !!seat.connected;
+              const blockedByMe =
+                blockedWhisperSeats.includes(seatIdx) ||
+                (typeof mySeat === 'number' && !!roomSeatBlocks[mySeat]?.includes(seatIdx));
+              const blocked = isBlockedSeat(seatIdx);
+              const isHuman = !!seat && !seat.isAI;
+              const isHumanConnected = isHuman && !!seat.connected && !blocked;
               const isSelected = selectedSeats.includes(seatIdx);
               const seatColor = getPlayerColor(seatIdx, isTournament);
               const cleanName = stripSeatTag(
@@ -411,15 +445,11 @@ export const WhisperComposerModal: React.FC = () => {
               );
 
               return (
-                <button
+                <div
                   key={seatIdx}
-                  type="button"
-                  disabled={!isHumanConnected || recording || sending}
-                  onClick={() => toggleSeat(seatIdx)}
-                  className="flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left transition"
+                  className="flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 transition"
                   style={{
-                    cursor: isHumanConnected && !recording && !sending ? 'pointer' : 'not-allowed',
-                    opacity: isHumanConnected ? 1 : 0.48,
+                    opacity: isHumanConnected || blocked ? 1 : 0.48,
                     background: isSelected
                       ? 'rgba(147, 51, 234, 0.36)'
                       : 'rgba(255, 255, 255, 0.06)',
@@ -428,7 +458,15 @@ export const WhisperComposerModal: React.FC = () => {
                       : 'rgba(255, 255, 255, 0.18)',
                   }}
                 >
-                  <div className="flex min-w-0 items-center gap-2.5">
+                  <button
+                    type="button"
+                    disabled={!isHumanConnected || recording || sending}
+                    onClick={() => toggleSeat(seatIdx)}
+                    className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                    style={{
+                      cursor: isHumanConnected && !recording && !sending ? 'pointer' : 'not-allowed',
+                    }}
+                  >
                     <span
                       className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 border-white/50 text-sm"
                       style={{ backgroundColor: seatColor }}
@@ -444,23 +482,55 @@ export const WhisperComposerModal: React.FC = () => {
                           ? 'Empty Seat (Disabled)'
                           : seat.isAI
                             ? '🤖 AI Bot (Disabled)'
-                            : !seat.connected
-                              ? 'Offline (Disabled)'
-                              : `Seat ${seatIdx + 1} • Ready for whisper`}
+                            : blocked
+                              ? '🚫 Blocked (Whispers disabled)'
+                              : !seat.connected
+                                ? 'Offline (Disabled)'
+                                : `Seat ${seatIdx + 1} • Ready for whisper`}
                       </div>
                     </div>
+                  </button>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {isHuman && !recording && !sending && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            blockedByMe ? unblockPlayerSeat(seatIdx) : blockPlayerSeat(seatIdx)
+                          }
+                          title={blockedByMe ? 'Unblock player' : 'Block player'}
+                          className="cursor-pointer rounded-md border border-[#FC734D]/45 bg-black/35 px-1.5 py-0.5 text-[10px] font-bold text-[#ff8866] hover:border-[#FC734D]"
+                        >
+                          {blockedByMe ? 'Unblock' : '🚫'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            closeWhisperModal();
+                            openReportModal(seatIdx);
+                          }}
+                          title={`Report ${cleanName}`}
+                          className="cursor-pointer rounded-md border border-[#ffb703]/45 bg-black/35 px-1.5 py-0.5 text-[10px] font-bold text-[#ffb703] hover:border-[#ffb703]"
+                        >
+                          🚩
+                        </button>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      disabled={!isHumanConnected || recording || sending}
+                      onClick={() => toggleSeat(seatIdx)}
+                      className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md border text-xs font-extrabold disabled:cursor-not-allowed"
+                      style={{
+                        borderColor: isSelected ? '#e9d5ff' : 'rgba(255,255,255,0.3)',
+                        background: isSelected ? '#9333ea' : 'rgba(0,0,0,0.3)',
+                        color: '#fff',
+                      }}
+                    >
+                      {isSelected ? '✓' : ''}
+                    </button>
                   </div>
-                  <span
-                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border text-xs font-extrabold"
-                    style={{
-                      borderColor: isSelected ? '#e9d5ff' : 'rgba(255,255,255,0.3)',
-                      background: isSelected ? '#9333ea' : 'rgba(0,0,0,0.3)',
-                      color: '#fff',
-                    }}
-                  >
-                    {isSelected ? '✓' : ''}
-                  </span>
-                </button>
+                </div>
               );
             })}
           </div>

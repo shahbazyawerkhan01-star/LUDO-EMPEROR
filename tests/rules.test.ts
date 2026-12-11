@@ -22,22 +22,30 @@ import {
   createSeededRng,
   decrementSeatGrudge,
   evaluateCaptureObligation,
+  evaluateRemainingSecondCaptureCandidates,
   evaluateRivalryState,
+  evaluateTurnRollOutcome,
   executePawnMove,
+  MAX_NO_MOVE_DOUBLE6_REROLLS,
   extractPlayerEmoji,
   extractPlayerInitial,
+  getCapturableVictimIndices,
+  getContestedStackNodeAtPos,
   getContrastPipColor,
   getFinalOutsideRunnerIdx,
   getLegalMoves,
   getPawnPath,
   getPlayerColor,
+  getPlayerProgressPercent,
   getPlayerRankings,
   getPossibleCaptures,
   getPossiblePairCaptures,
   hexToRgb,
   isMovePartOfCaptureSequence,
+  isSafeSpace,
   pickBestAIMove,
   recordCaptureGrudge,
+  resolveMidTurnCaptureUpdate,
   resolvePawnTapMove,
   resolveSeatDicePalette,
   rollDicePair,
@@ -51,7 +59,7 @@ import {
   removeHahahaOnly,
   RIVALRY_CALLOUTS,
 } from '../src/game/banter';
-import { validateMatchResultsInput } from '../server/supabaseRecords';
+import { isSupabaseNetworkError, validateMatchResultsInput } from '../server/supabaseRecords';
 import { MUSIC_TRACKS } from '../src/game/sfx';
 import {
   ANIMAL_TOKENS,
@@ -74,6 +82,13 @@ import {
   getTokenDisplayBadge,
 } from '../src/game/tokenCanvasPreview';
 import {
+  buildTileStackLayout,
+  getClusterScaleForCount,
+  occupantKey,
+  pickBestTappedPawn,
+  project3DTurnArrowFaces,
+} from '../src/game/tokenStacking';
+import {
   computeMarvelShaderUniforms,
   getHeroCameraShakeOffset,
   MARVEL_FRAGMENT_SHADER_SRC,
@@ -85,8 +100,13 @@ import { getDefaultPreferences, runSdk } from '../src/sdk/runSdk';
 import {
   AD_FREE_GRACE_MS,
   getAdGraceRemainingMs,
+  getAdOverlayState,
   INTERSTITIAL_SHOW_TIMEOUT_MS,
+  isBannerAdLoaded,
   isInterstitialAdReady,
+  isInterstitialAdsEnabled,
+  isRewardedAdReady,
+  isRewardedAdsEnabled,
   isWithinAdFreeGracePeriod,
   preloadInterstitialAd,
   preloadRewardedAd,
@@ -133,6 +153,24 @@ import {
   MATCH_HISTORY_STORAGE_KEY,
   recordCompletedMatch,
 } from '../src/state/matchHistory';
+import {
+  AI_ADAPTIVE_MARKER_KEY,
+  AI_ADAPTIVE_PROFILE_KEY,
+  clearAllStorageIncludingAiProfile,
+  clearStorageKeepingAiProfile,
+  computeAdaptiveAiModifiers,
+  createDefaultAiAdaptiveProfile,
+  hasAiAdaptiveTrainedFile,
+  loadAiAdaptiveMarker,
+  loadAiAdaptiveProfile,
+  NON_AI_APP_STORAGE_KEYS,
+  recordHumanMoveObservation,
+  recordHumanWishHabit,
+  recordLocalMatchOutcomeAgainstAi,
+  sanitizeAiAdaptiveProfile,
+  saveAiAdaptiveProfile,
+} from '../src/state/aiAdaptiveProfile';
+import { HOW_TO_PLAY_CARDS, TRANSLATIONS } from '../src/i18n';
 import { useGameStore } from '../src/state/store';
 
 test('Seeded RNG produces identical deterministic dice streams', () => {
@@ -377,6 +415,12 @@ test('5-Player Rankings, Rank 4-5 Initial/Emoji Helpers, and Supabase Validation
   assert.equal(extractPlayerEmoji('🔥 Zoi #12ab'), '🔥');
   assert.equal(extractPlayerEmoji('1️⃣ Player'), '');
   assert.equal(extractPlayerInitial('🔥 Zoi #12ab'), 'Z');
+
+  // Supabase network / timeout error detection
+  assert.equal(isSupabaseNetworkError(new TypeError('fetch failed')), true);
+  assert.equal(isSupabaseNetworkError({ message: '', details: 'TypeError: fetch failed' }), true);
+  assert.equal(isSupabaseNetworkError(new Error('Operation timed out after 4500ms')), true);
+  assert.equal(isSupabaseNetworkError({ code: '23505', message: 'duplicate key value' }), false);
 });
 
 test('Centre Home (Gul) completion marks token finished when reaching pos 69', () => {
@@ -449,80 +493,463 @@ test('2-Token Pair Capture detection, obligation, Coach check, and multi-token p
   assert.equal(stats[0].penalties, 2);
 });
 
-test('2 independent single-die captures require 2 captures and penalize only the skipped 2nd candidate', () => {
+test('Compulsory-capture quota (a-h): capturableTokens count, 2-quota threshold, final-square combined, mid-turn unlock, safe squares, and winning bypass', () => {
   const path0 = getPawnPath(0);
   const path1 = getPawnPath(1);
   const path2 = getPawnPath(2);
 
-  let targetA0 = -1;
-  let targetA1 = -1;
-  let targetB0 = -1;
-  let targetB2 = -1;
-  for (let i = 10; i < 30; i++) {
-    const sp0 = path0[i];
-    if ((sp0.c === 2 && sp0.r === 4) || (sp0.c === 0 && sp0.r === 3)) continue;
-    const m1 = path1.findIndex((s) => !s.isHome && s.arm === sp0.arm && s.c === sp0.c && s.r === sp0.r);
-    if (m1 >= 0 && targetA0 === -1) {
-      targetA0 = i;
-      targetA1 = m1;
-      continue;
+  // Helper to find shared non-safe squares between Seat 0 and Seat 1 / Seat 2
+  const findSharedNonSafe = (targetPath: ReturnType<typeof getPawnPath>, minPos = 10, maxPos = 45) => {
+    for (let i = minPos; i < maxPos; i++) {
+      const sp0 = path0[i];
+      if (!sp0 || isSafeSpaceCheck(sp0)) continue;
+      const m = targetPath.findIndex((s) => !s.isHome && s.arm === sp0.arm && s.c === sp0.c && s.r === sp0.r);
+      if (m >= 0) return { p0: i, other: m };
     }
-    const m2 = path2.findIndex((s) => !s.isHome && s.arm === sp0.arm && s.c === sp0.c && s.r === sp0.r);
-    if (m2 >= 0 && i > targetA0 + 4 && targetA0 !== -1) {
-      targetB0 = i;
-      targetB2 = m2;
-      break;
-    }
+    return null;
+  };
+  const isSafeSpaceCheck = (sp: { arm: number; c: number; r: number; isHome?: boolean }) => {
+    if (sp.isHome) return true;
+    return (sp.c === 2 && sp.r === 4) || (sp.c === 0 && sp.r === 3);
+  };
+
+  // Pick two well-separated shared squares A (Seat 1) and B (Seat 2)
+  const hitA = findSharedNonSafe(path1, 10, 28);
+  assert.ok(hitA);
+  const hitB = findSharedNonSafe(path2, hitA.p0 + 7, 45);
+  assert.ok(hitB);
+
+  // a) die 6 hits token A, die 5 hits token B: 2 sequential captures playable -> required = 2; taking both = 0 penalty; taking A and skipping B penalizes ONLY B & cancels bonus turn; taking none penalizes [0, 1]
+  {
+    const pawns = createInitialPawns();
+    const stats = createInitialPlayerStats();
+    pawns[0][0] = { status: 'on-path', pos: hitA.p0 - 6 };
+    pawns[0][1] = { status: 'on-path', pos: hitB.p0 - 5 };
+    pawns[0][2] = { status: 'on-path', pos: 2 };
+    pawns[1][0] = { status: 'on-path', pos: hitA.other };
+    pawns[2][0] = { status: 'on-path', pos: hitB.other };
+
+    const ob = evaluateCaptureObligation(pawns, 0, [6, 5], [6, 5]);
+    assert.equal(ob.capturableTokens, 2);
+    assert.equal(ob.requiredCaptures, 2);
+    assert.deepEqual(ob.candidatePawns, [0, 1]);
+
+    // Capturing A with die 6, then checking mid-turn update with die 5 still hitting B -> required stays 2, pendingSecondCapturePawns = [1]
+    const afterA = pawns.map((row) => row.map((p) => ({ ...p })));
+    const afterStats = createInitialPlayerStats();
+    const outA = executePawnMove(afterA, afterStats, 0, 0, 6, [6, 5], [6, 5]);
+    assert.equal(outA.capturedVictims.length, 1);
+    const mid = resolveMidTurnCaptureUpdate(
+      afterA,
+      0,
+      [5],
+      [6, 5],
+      ob.requiredCaptures,
+      1,
+      ob.candidatePawns,
+      [],
+      ob.singleCaptures,
+    );
+    assert.equal(mid.requiredCaptures, 2);
+    assert.deepEqual(mid.pendingSecondCapturePawns, [1]);
+
+    // Skipping B penalizes ONLY pawn 1 (pawn 0 stays safe)
+    const onlyBPenalized = checkCompulsoryCapturePenalties(
+      afterA,
+      afterStats,
+      0,
+      mid.requiredCaptures,
+      1,
+      mid.candidatePawns,
+      mid.midTurnMissedCandidates,
+      [0],
+      mid.pendingSecondCapturePawns,
+    );
+    assert.deepEqual(onlyBPenalized, [1]);
+    assert.equal(afterA[0][0].status, 'on-path');
+    assert.equal(afterA[0][1].status, 'home');
+
+    // Capturing none penalises each candidate [0, 1]
+    const penNone = checkCompulsoryCapturePenalties(pawns, stats, 0, ob.requiredCaptures, 0, ob.candidatePawns);
+    assert.deepEqual(penNone, [0, 1]);
+    assert.equal(pawns[0][0].status, 'home');
+    assert.equal(pawns[0][1].status, 'home');
+    assert.equal(pawns[0][2].status, 'on-path');
+
+    // End-to-end store check: capturing BOTH A & B incurs zero penalty and earns bonus turn
+    const st0 = useGameStore.getState();
+    useGameStore.setState({
+      players: st0.players.map((p, i) => ({ ...p, isAI: i !== 0, name: i === 0 ? 'QuotaTester' : `Bot ${i + 1}` })),
+      prefs: { ...st0.prefs, captureWarningMode: 'off' },
+    });
+    useGameStore.getState().startLocalMatch(false);
+    const bothPawns = createInitialPawns();
+    bothPawns[0][0] = { status: 'on-path', pos: hitA.p0 - 6 };
+    bothPawns[0][1] = { status: 'on-path', pos: hitB.p0 - 5 };
+    bothPawns[0][2] = { status: 'on-path', pos: 2 };
+    bothPawns[1][0] = { status: 'on-path', pos: hitA.other };
+    bothPawns[2][0] = { status: 'on-path', pos: hitB.other };
+    useGameStore.setState({
+      pawns: bothPawns,
+      playerStats: createInitialPlayerStats(),
+      currentPlayer: 0,
+      hasRolled: true,
+      isRolling: false,
+      dice: [6, 5],
+      movesAvailable: [6, 5],
+      selectedDieIndex: 0,
+      userSelectedDie: true,
+      turnStartCaptures: [...ob.singleCaptures, ...ob.combinedCaptures],
+      turnRequiredCaptures: ob.requiredCaptures,
+      turnCapturesMade: 0,
+      turnCandidatePawns: ob.candidatePawns,
+      turnMidTurnMissedCandidates: [],
+      turnPendingSecondCapturePawns: [],
+      turnCapturingPawns: [],
+      activeModal: null,
+    });
+    useGameStore.getState().handleLocalPawnTap(0, 0); // captures A using die 6
+    assert.equal(useGameStore.getState().turnRequiredCaptures, 2);
+    assert.equal(useGameStore.getState().turnCapturesMade, 1);
+    assert.deepEqual(useGameStore.getState().turnPendingSecondCapturePawns, [1]);
+    useGameStore.getState().handleLocalPawnTap(0, 1); // captures B using die 5
+    assert.equal(useGameStore.getState().playerStats[0].penalties, 0);
+    assert.equal(useGameStore.getState().pawns[0][0].status, 'on-path');
+    assert.equal(useGameStore.getState().pawns[0][1].status, 'on-path');
+    assert.equal(useGameStore.getState().extraTurnEarned, true);
+
+    // End-to-end store check: capturing A with die 6 then moving non-capturing pawn 2 with die 5 penalizes ONLY pawn 1 and cancels bonus turn
+    const skipPawns = createInitialPawns();
+    skipPawns[0][0] = { status: 'on-path', pos: hitA.p0 - 6 };
+    skipPawns[0][1] = { status: 'on-path', pos: hitB.p0 - 5 };
+    skipPawns[0][2] = { status: 'on-path', pos: 2 };
+    skipPawns[1][0] = { status: 'on-path', pos: hitA.other };
+    skipPawns[2][0] = { status: 'on-path', pos: hitB.other };
+    useGameStore.setState({
+      pawns: skipPawns,
+      playerStats: createInitialPlayerStats(),
+      currentPlayer: 0,
+      hasRolled: true,
+      isRolling: false,
+      dice: [6, 5],
+      movesAvailable: [6, 5],
+      selectedDieIndex: 0,
+      userSelectedDie: true,
+      extraTurnEarned: false,
+      extraTurnReason: null,
+      turnStartCaptures: [...ob.singleCaptures, ...ob.combinedCaptures],
+      turnRequiredCaptures: ob.requiredCaptures,
+      turnCapturesMade: 0,
+      turnCandidatePawns: ob.candidatePawns,
+      turnMidTurnMissedCandidates: [],
+      turnPendingSecondCapturePawns: [],
+      turnCapturingPawns: [],
+      activeModal: null,
+    });
+    useGameStore.getState().handleLocalPawnTap(0, 0); // captures A using die 6
+    assert.equal(useGameStore.getState().extraTurnEarned, true);
+    useGameStore.getState().handleLocalPawnTap(0, 2); // moves non-capturing pawn 2 using die 5 -> misses 2nd capture
+    assert.equal(useGameStore.getState().playerStats[0].penalties, 1);
+    assert.equal(useGameStore.getState().pawns[0][0].status, 'on-path'); // Token A stays safe
+    assert.equal(useGameStore.getState().pawns[0][1].status, 'home'); // Only Token B penalized
+    assert.equal(useGameStore.getState().extraTurnEarned, false); // Bonus turn cancelled
+    useGameStore.getState().exitMatchToMenu();
   }
-  assert.ok(targetA0 >= 10 && targetB0 > targetA0);
 
-  const pawns = createInitialPawns();
-  const stats = createInitialPlayerStats();
-  pawns[0][0] = { status: 'on-path', pos: targetA0 - 3 };
-  pawns[0][1] = { status: 'on-path', pos: targetB0 - 5 };
-  pawns[1][0] = { status: 'on-path', pos: targetA1 };
-  pawns[2][0] = { status: 'on-path', pos: targetB2 };
+  // b) stack of 2 enemy tokens capturable with one die + another enemy token with the other die -> required = 2
+  {
+    const pawns = createInitialPawns();
+    const stats = createInitialPlayerStats();
+    // Friendly pawn 2 already sits at hitA.p0 so pawn 0 landing via +3 gives myCount=2 >= Seat 1's 2-token stack
+    pawns[0][0] = { status: 'on-path', pos: hitA.p0 - 3 };
+    pawns[0][2] = { status: 'on-path', pos: hitA.p0 };
+    pawns[0][1] = { status: 'on-path', pos: hitB.p0 - 5 };
+    pawns[1][0] = { status: 'on-path', pos: hitA.other };
+    pawns[1][1] = { status: 'on-path', pos: hitA.other };
+    pawns[2][0] = { status: 'on-path', pos: hitB.other };
 
-  const ob = evaluateCaptureObligation(pawns, 0, [3, 5], [3, 5]);
-  assert.equal(ob.requiredCaptures, 2);
-  assert.deepEqual(ob.candidatePawns, [0, 1]);
+    const ob = evaluateCaptureObligation(pawns, 0, [3, 5], [3, 5]);
+    assert.equal(ob.capturableTokens, 3);
+    assert.equal(ob.requiredCaptures, 2);
+    assert.deepEqual(ob.candidatePawns, [0, 1]);
 
-  // Execute Capture #1 with Pawn 0 (3 steps), then skip Capture #2 with Pawn 1
-  const cap1 = executePawnMove(pawns, stats, 0, 0, 3, [3, 5], [3, 5]);
-  assert.equal(cap1.capturedVictims.length, 1);
+    // Execute capture #1 (stack of 2), then verify mid-turn keeps required = 2 and penalizes skipped pawn 1
+    const cap1 = executePawnMove(pawns, stats, 0, 0, 3, [3, 5], [3, 5]);
+    assert.equal(cap1.capturedVictims.length, 2);
+    const mid = resolveMidTurnCaptureUpdate(
+      pawns,
+      0,
+      [5],
+      [3, 5],
+      ob.requiredCaptures,
+      1,
+      ob.candidatePawns,
+      [],
+      ob.singleCaptures,
+    );
+    assert.equal(mid.requiredCaptures, 2);
+    const penalized = checkCompulsoryCapturePenalties(
+      pawns,
+      stats,
+      0,
+      mid.requiredCaptures,
+      1,
+      mid.candidatePawns,
+      mid.midTurnMissedCandidates,
+      [0],
+    );
+    assert.deepEqual(penalized, [1]);
+    assert.equal(pawns[0][0].status, 'on-path');
+    assert.equal(pawns[0][1].status, 'home');
+  }
 
-  const penalized = checkCompulsoryCapturePenalties(pawns, stats, 0, 2, 1, ob.candidatePawns, [1], [0]);
-  assert.deepEqual(penalized, [1]);
-  assert.equal(pawns[0][0].status, 'on-path');
-  assert.equal(pawns[0][1].status, 'home');
-  assert.equal(stats[0].penalties, 1);
+  // c) 3 capturable enemy tokens, but only one capture playable (all hits require the same die 3; die 5 hits nothing) -> required = 1
+  {
+    const pawns = createInitialPawns();
+    pawns[0][0] = { status: 'on-path', pos: hitA.p0 - 3 };
+    pawns[0][2] = { status: 'on-path', pos: hitA.p0 }; // Enables capturing Seat 1's 2-token stack with die 3
+    pawns[0][1] = { status: 'on-path', pos: hitB.p0 - 3 }; // Also requires die 3 (not die 5!) to capture Seat 2's 1 token
+    pawns[1][0] = { status: 'on-path', pos: hitA.other };
+    pawns[1][1] = { status: 'on-path', pos: hitA.other };
+    pawns[2][0] = { status: 'on-path', pos: hitB.other };
+
+    const ob = evaluateCaptureObligation(pawns, 0, [3, 5], [3, 5]);
+    assert.equal(ob.capturableTokens, 3);
+    assert.equal(ob.requiredCaptures, 1);
+  }
+
+  // d) 1 capturable token -> required = 1
+  {
+    const pawns = createInitialPawns();
+    pawns[0][0] = { status: 'on-path', pos: hitA.p0 - 4 };
+    pawns[1][0] = { status: 'on-path', pos: hitA.other };
+
+    const ob = evaluateCaptureObligation(pawns, 0, [4, 2], [4, 2]);
+    assert.equal(ob.capturableTokens, 1);
+    assert.equal(ob.requiredCaptures, 1);
+    assert.deepEqual(ob.candidatePawns, [0]);
+  }
+
+  // e) combined total capture lands only on the final square (intermediate square alone is NOT a combined capture)
+  {
+    const pawnsFinalOnly = createInitialPawns();
+    pawnsFinalOnly[0][0] = { status: 'on-path', pos: hitA.p0 - 6 }; // Only 1 runner, [2, 4] combined = 6 -> final square hitA.p0
+    pawnsFinalOnly[1][0] = { status: 'on-path', pos: hitA.other };
+    const obFinal = evaluateCaptureObligation(pawnsFinalOnly, 0, [2, 4], [2, 4]);
+    assert.equal(obFinal.singleCaptures.length, 0);
+    assert.ok(obFinal.combinedCaptures.length > 0);
+    assert.equal(obFinal.capturableTokens, 1);
+    assert.equal(obFinal.requiredCaptures, 1);
+
+    // Enemy on intermediate square (pos + 2) only, none on final square (pos + 6):
+    // combinedCaptures must be empty and direct combined jump (steps = 6) must NOT capture intermediate enemy
+    const pawnsIntermOnly = createInitialPawns();
+    pawnsIntermOnly[0][0] = { status: 'on-path', pos: hitA.p0 - 2 };
+    pawnsIntermOnly[1][0] = { status: 'on-path', pos: hitA.other };
+    const obInterm = evaluateCaptureObligation(pawnsIntermOnly, 0, [2, 4], [2, 4]);
+    assert.equal(obInterm.combinedCaptures.length, 0);
+    const outDirect = executePawnMove(
+      pawnsIntermOnly,
+      createInitialPlayerStats(),
+      0,
+      0,
+      6,
+      [2, 4],
+      [2, 4],
+    );
+    assert.equal(outDirect.capturedVictims.length, 0);
+    assert.equal(pawnsIntermOnly[1][0].status, 'on-path');
+  }
+
+  // f) same-token sequential capture (required = 2 from start) and mid-turn unlock from 0 -> 1
+  {
+    // Part 1: Same pawn 0 can capture other1 with die 3 and then other2 with die 5 -> required = 2 from turn start
+    let midPair: { p0A: number; other1: number; other2: number } | null = null;
+    for (let i = 10; i < 45; i++) {
+      const spA = path0[i];
+      const spB = path0[i + 5];
+      if (!spA || !spB || isSafeSpaceCheck(spA) || isSafeSpaceCheck(spB)) continue;
+      const m1 = path1.findIndex((s) => !s.isHome && s.arm === spA.arm && s.c === spA.c && s.r === spA.r);
+      const m2 = path2.findIndex((s) => !s.isHome && s.arm === spB.arm && s.c === spB.c && s.r === spB.r);
+      if (m1 >= 0 && m2 >= 0) {
+        midPair = { p0A: i, other1: m1, other2: m2 };
+        break;
+      }
+    }
+    assert.ok(midPair);
+    const pawns = createInitialPawns();
+    pawns[0][0] = { status: 'on-path', pos: midPair.p0A - 3 };
+    pawns[1][0] = { status: 'on-path', pos: midPair.other1 };
+    pawns[2][0] = { status: 'on-path', pos: midPair.other2 };
+
+    const ob = evaluateCaptureObligation(pawns, 0, [3, 5], [3, 5]);
+    assert.equal(ob.capturableTokens, 2);
+    assert.equal(ob.requiredCaptures, 2);
+
+    const out1 = executePawnMove(pawns, createInitialPlayerStats(), 0, 0, 3, [3, 5], [3, 5]);
+    assert.equal(out1.capturedVictims.length, 1);
+    const mid = resolveMidTurnCaptureUpdate(
+      pawns,
+      0,
+      [5],
+      [3, 5],
+      ob.requiredCaptures,
+      1,
+      ob.candidatePawns,
+      [],
+      ob.singleCaptures,
+    );
+    assert.equal(mid.requiredCaptures, 2);
+    assert.deepEqual(mid.pendingSecondCapturePawns, [0]);
+
+    // Part 2: 0 -> 1 when a capture is newly opened mid-turn with 0 captures made
+    const pawnsZero = createInitialPawns();
+    pawnsZero[0][0] = { status: 'on-path', pos: hitA.p0 - 5 };
+    pawnsZero[1][0] = { status: 'on-path', pos: hitA.other };
+    const midZero = resolveMidTurnCaptureUpdate(pawnsZero, 0, [5], [2, 5], 0, 0, [], [], []);
+    assert.equal(midZero.requiredCaptures, 1);
+    assert.deepEqual(midZero.candidatePawns, [0]);
+  }
+
+  // g) safe-square targets -> required = 0
+  {
+    const safePos0 = path0.findIndex((s, idx) => idx > 0 && idx < 63 && isSafeSpaceCheck(s));
+    assert.ok(safePos0 > 0);
+    const safeSpace = path0[safePos0];
+    const safePos1 = path1.findIndex((s) => !s.isHome && s.arm === safeSpace.arm && s.c === safeSpace.c && s.r === safeSpace.r);
+    assert.ok(safePos1 >= 0);
+
+    const pawns = createInitialPawns();
+    pawns[0][0] = { status: 'on-path', pos: safePos0 - 3 };
+    pawns[1][0] = { status: 'on-path', pos: safePos1 };
+    const ob = evaluateCaptureObligation(pawns, 0, [3, 4], [3, 4]);
+    assert.equal(ob.capturableTokens, 0);
+    assert.equal(ob.requiredCaptures, 0);
+  }
+
+  // h) winning move -> no penalty
+  {
+    const st0 = useGameStore.getState();
+    const vsAiPlayers = st0.players.map((p, i) => ({
+      ...p,
+      isAI: i !== 0,
+      name: i === 0 ? 'WinnerTester' : `Bot ${i + 1}`,
+    }));
+    useGameStore.setState({
+      players: vsAiPlayers,
+      prefs: { ...st0.prefs, captureWarningMode: 'first3' },
+    });
+    useGameStore.getState().startLocalMatch(false);
+
+    const winPawns = createInitialPawns();
+    winPawns[0][0] = { status: 'finished', pos: CENTER_HOME_POS };
+    winPawns[0][1] = { status: 'finished', pos: CENTER_HOME_POS };
+    winPawns[0][2] = { status: 'finished', pos: CENTER_HOME_POS };
+    winPawns[0][3] = { status: 'on-path', pos: CENTER_HOME_POS - 1 };
+    // Put a decoy Seat 1 target on an unrelated capture square reachable only by a non-winning pawn? No,
+    // simulate an active compulsory obligation (turnRequiredCaptures: 1, turnCapturesMade: 0) before winning move
+    useGameStore.setState({
+      pawns: winPawns,
+      playerStats: createInitialPlayerStats(),
+      currentPlayer: 0,
+      hasRolled: true,
+      isRolling: false,
+      dice: [1, 2],
+      movesAvailable: [1],
+      selectedDieIndex: 0,
+      userSelectedDie: true,
+      turnRequiredCaptures: 1,
+      turnCapturesMade: 0,
+      turnCandidatePawns: [3],
+      turnMidTurnMissedCandidates: [],
+      turnCapturingPawns: [],
+      activeModal: null,
+    });
+
+    useGameStore.getState().handleLocalPawnTap(0, 3);
+    const after = useGameStore.getState();
+    assert.equal(after.matchOver, true);
+    assert.equal(after.winner, 0);
+    assert.equal(after.pawns[0][3].status, 'finished');
+    assert.equal(after.playerStats[0].penalties, 0);
+    after.exitMatchToMenu();
+  }
 });
 
-test('evaluateRivalryState escalates across normal, heat, and dethrone tiers', () => {
+test('evaluateRivalryState escalates across normal, heat, and dethrone tiers with Balanced thresholds & Sole-Leader tie guard', () => {
   const pawns = createInitialPawns();
 
-  // Normal early match
+  // Normal early match (16/280=6% vs 13/280=5%)
   pawns[1][0] = { status: 'on-path', pos: 15 };
   pawns[2][0] = { status: 'on-path', pos: 12 };
   const normal = evaluateRivalryState(pawns, -1);
   assert.equal(normal.leaderIdx, 1);
   assert.equal(normal.tier, 'normal');
 
-  // Heat tier: leader >= 30% with >= 12% margin (2 finished + 1 far runner ~= 65%)
-  pawns[1][1] = { status: 'finished', pos: CENTER_HOME_POS };
-  pawns[1][2] = { status: 'on-path', pos: 45 };
-  const heat = evaluateRivalryState(pawns, -1);
-  assert.equal(heat.leaderIdx, 1);
-  assert.ok(heat.tier === 'heat' || heat.tier === 'dethrone');
-
-  // Dethrone tier: leader >= 75% (3 finished pawns + 1 on path)
+  // 55% with small lead (<15%) stays 'normal' under Balanced Heat (58% | 35%+15%)
+  // Seat 1: 2 finished (140) + pos 14 (15) = 155/280 = 55%; Seat 2: 2 finished (140) = 50% (margin 5%)
   pawns[1][0] = { status: 'finished', pos: CENTER_HOME_POS };
+  pawns[1][1] = { status: 'finished', pos: CENTER_HOME_POS };
+  pawns[1][2] = { status: 'on-path', pos: 14 };
+  pawns[2][0] = { status: 'finished', pos: CENTER_HOME_POS };
+  pawns[2][1] = { status: 'finished', pos: CENTER_HOME_POS };
+  const oldHeatNowNormal = evaluateRivalryState(pawns, -1);
+  assert.equal(oldHeatNowNormal.leaderIdx, 1);
+  assert.equal(oldHeatNowNormal.leaderPct, 55);
+  assert.equal(oldHeatNowNormal.leadMargin, 5);
+  assert.equal(oldHeatNowNormal.tier, 'normal');
+
+  // Sole-Leader tie guard: tied at 60% (2 finished + pos 27 = 168/280 = 60%) stays normal with leaderIdx = -1
+  pawns[1][2] = { status: 'on-path', pos: 27 };
+  pawns[2][2] = { status: 'on-path', pos: 27 };
+  const tiedHeat = evaluateRivalryState(pawns, -1);
+  assert.equal(tiedHeat.leaderPct, 60);
+  assert.equal(tiedHeat.runnerUpPct, 60);
+  assert.equal(tiedHeat.leadMargin, 0);
+  assert.equal(tiedHeat.leaderIdx, -1);
+  assert.equal(tiedHeat.tier, 'normal');
+
+  // Heat via sole leader >= 58% with small lead (60% vs 56%)
+  pawns[2][2] = { status: 'on-path', pos: 16 }; // 157/280 = 56%
+  const heatByPct = evaluateRivalryState(pawns, -1);
+  assert.equal(heatByPct.leaderIdx, 1);
+  assert.equal(heatByPct.leaderPct, 60);
+  assert.equal(heatByPct.tier, 'heat');
+
+  // Heat via >= 35% with >= 15% lead (and 54% with 22% lead is still 'heat', not 'dethrone')
+  pawns[2][0] = { status: 'on-path', pos: 29 };
+  pawns[2][1] = { status: 'on-path', pos: 29 };
+  pawns[2][2] = { status: 'on-path', pos: 29 }; // 90/280 = 32% (margin 28% -> Dethrone since leaderPct 60 >= 55 && margin >= 22)
+  const dethroneByLead = evaluateRivalryState(pawns, -1);
+  assert.equal(dethroneByLead.leaderIdx, 1);
+  assert.equal(dethroneByLead.tier, 'dethrone');
+
+  // Lower Seat 1 to 54% (140 + 11 = 151/280 = 54%) with 22% lead -> stays 'heat' (needs 55%+ for lead-dethrone)
+  pawns[1][2] = { status: 'on-path', pos: 11 };
+  const justBelowDethrone = evaluateRivalryState(pawns, -1);
+  assert.equal(justBelowDethrone.leaderPct, 54);
+  assert.equal(justBelowDethrone.leadMargin, 22);
+  assert.equal(justBelowDethrone.tier, 'heat');
+
+  // Dethrone tier via sole leader >= 78% (3 finished = 210 + pos 10 = 221/280 = 79%)
+  pawns[1][0] = { status: 'finished', pos: CENTER_HOME_POS };
+  pawns[1][1] = { status: 'finished', pos: CENTER_HOME_POS };
   pawns[1][2] = { status: 'finished', pos: CENTER_HOME_POS };
-  pawns[1][3] = { status: 'on-path', pos: 30 };
+  pawns[1][3] = { status: 'on-path', pos: 10 };
   const dethrone = evaluateRivalryState(pawns, -1);
   assert.equal(dethrone.leaderIdx, 1);
   assert.equal(dethrone.tier, 'dethrone');
-  assert.ok(dethrone.leaderPct >= 75);
+  assert.ok(dethrone.leaderPct >= 78);
+
+  // Sole-Leader tie guard even at 80% === 80%
+  pawns[2][0] = { status: 'finished', pos: CENTER_HOME_POS };
+  pawns[2][1] = { status: 'finished', pos: CENTER_HOME_POS };
+  pawns[2][2] = { status: 'finished', pos: CENTER_HOME_POS };
+  pawns[2][3] = { status: 'on-path', pos: 10 };
+  const tiedHigh = evaluateRivalryState(pawns, -1);
+  assert.equal(tiedHigh.leaderIdx, -1);
+  assert.equal(tiedHigh.leadMargin, 0);
+  assert.equal(tiedHigh.tier, 'normal');
 });
 
 test('pickBestAIMove prioritizes Leader capture over neutral and Grudge over neutral', () => {
@@ -633,7 +1060,7 @@ test('Own arm includes corner turn square (c=1,r=5) before coloured path and ali
   }
 });
 
-test('Lone token on safe square [5, 2] combines 7 cleanly and never blocks second die after split', () => {
+test('Lone token on safe square [5, 2] requires double-click for combined 7; single click plays 5 and never blocks second die after split', () => {
   const pawns = createInitialPawns();
   const stats = createInitialPlayerStats();
   pawns[0][0] = { status: 'finished', pos: CENTER_HOME_POS };
@@ -641,9 +1068,10 @@ test('Lone token on safe square [5, 2] combines 7 cleanly and never blocks secon
   pawns[0][2] = { status: 'on-path', pos: 60 }; // safe star before coloured path
   // pawn 3 stays in base so match is ongoing
 
-  // Tapping lone token at pos 60 with [5, 2] prioritizes combined 7 (60 -> 67)
+  // Single tap strictly moves ONLY a single die (never auto-'combined'); double-click executes combined 7
   const tapChoice = resolvePawnTapMove(pawns, 0, 2, [5, 2], [5, 2], 0, false);
-  assert.deepEqual(tapChoice, { dieIdx: 'combined', steps: 7 });
+  assert.deepEqual(tapChoice, { dieIdx: 1, steps: 2 });
+  assert.equal(canMovePawn(pawns, 0, 2, 7, [5, 2], [5, 2]), true);
 
   // Even if user explicitly plays 2 first (60 -> 62), remaining 5 is NOT blocked by fullTurnRoll (62 -> 67)
   const out2 = executePawnMove(pawns, stats, 0, 2, 2, [5, 2], [5, 2]);
@@ -655,13 +1083,14 @@ test('Lone token on safe square [5, 2] combines 7 cleanly and never blocks secon
   assert.equal(pawns[0][2].pos, 67);
 });
 
-test('Gul or Pass prompts ONLY for lone token on full total roll, auto-passes unplayable split, and skips prompt for multi-token', () => {
-  // 1) Lone token inside coloured path (pos 64) with [3, 2] -> combined 5 reaches Gul (69) & asks Gul/Pass
+test('Gul or Pass prompts ONLY for lone token on full total roll (via double-click combined), auto-passes unplayable split, and skips prompt for multi-token', () => {
+  // 1) Lone token inside coloured path (pos 64) with [3, 2] -> single click plays die 3 (never 'combined'), double-click combined 5 reaches Gul (69) & asks Gul/Pass
   const pawnsLoneCol = createInitialPawns();
   pawnsLoneCol[0][0] = { status: 'finished', pos: CENTER_HOME_POS };
   pawnsLoneCol[0][1] = { status: 'on-path', pos: 64 };
-  const tapGul = resolvePawnTapMove(pawnsLoneCol, 0, 1, [3, 2], [3, 2], 0, false);
-  assert.deepEqual(tapGul, { dieIdx: 'combined', steps: 5 });
+  const tapSingle = resolvePawnTapMove(pawnsLoneCol, 0, 1, [3, 2], [3, 2], 0, false);
+  assert.deepEqual(tapSingle, { dieIdx: 0, steps: 3 });
+  assert.equal(canMovePawn(pawnsLoneCol, 0, 1, 5, [3, 2], [3, 2]), true);
   assert.equal(shouldPromptGulChoice(pawnsLoneCol, 0, 5, 'combined', [3, 2]), true);
 
   // 2) Lone token 3 away from Gul (pos 66) with [3, 5] -> 3 alone cannot Gul when 5 cannot move -> Auto Pass (no moves)
@@ -948,7 +1377,7 @@ test('pickBestAIMove selects combined 9+ step sprints on multi-token boards so A
   assert.equal(sprint54.move.steps, 9);
 });
 
-test('Ad service deduplicates preloads, enforces readiness/timeout skip, and respects 35s ad-free grace period', async () => {
+test('Ad service gates ads until approved SDK is attached, deduplicates preloads, and enforces readiness/timeout/grace', async () => {
   resetAdServiceForTests();
   const prevWindow = (globalThis as { window?: unknown }).window;
   let preloadCount = 0;
@@ -956,29 +1385,61 @@ test('Ad service deduplicates preloads, enforces readiness/timeout skip, and res
   let showCalls = 0;
   let rewardedCalls = 0;
 
-  (globalThis as { window?: unknown }).window = {
-    __LUDO_AD_SDK__: {
-      preloadInterstitial: async () => {
-        preloadCount += 1;
-        await new Promise((r) => setTimeout(r, 15));
-        ready = true;
-      },
-      isInterstitialReady: () => ready,
-      showInterstitial: async () => {
-        showCalls += 1;
-        ready = false;
-        return true;
-      },
-      preloadRewarded: async () => undefined,
-      isRewardedReady: () => true,
-      showRewarded: async () => {
-        rewardedCalls += 1;
-        return true;
-      },
-    },
-  };
-
   try {
+    // 0. Unapproved / missing SDK gates both rewarded and interstitial ads with zero simulated overlay
+    delete (globalThis as { window?: unknown }).window;
+    assert.equal(isRewardedAdsEnabled(), false);
+    assert.equal(isInterstitialAdsEnabled(), false);
+    assert.equal(isRewardedAdReady('wish_set'), false);
+    assert.equal(isInterstitialAdReady('replay_restart'), false);
+
+    let unapprovedRewardErr = false;
+    const unapprovedReward = await showRewardedAd({
+      placement: 'wish_set',
+      onAdError: () => {
+        unapprovedRewardErr = true;
+      },
+    });
+    assert.equal(unapprovedReward.shown, false);
+    assert.equal(unapprovedReward.skippedReason, 'not_ready');
+    assert.equal(unapprovedRewardErr, true);
+    assert.equal(getAdOverlayState(), null);
+
+    // Explicit approved: false on SDK bridge also keeps ads disabled
+    (globalThis as { window?: unknown }).window = {
+      __LUDO_AD_SDK__: {
+        approved: false,
+        showRewarded: async () => true,
+        showInterstitial: async () => true,
+      },
+    };
+    assert.equal(isRewardedAdsEnabled(), false);
+    assert.equal(isInterstitialAdsEnabled(), false);
+
+    // Attach approved SDK bridge
+    (globalThis as { window?: unknown }).window = {
+      __LUDO_AD_SDK__: {
+        preloadInterstitial: async () => {
+          preloadCount += 1;
+          await new Promise((r) => setTimeout(r, 15));
+          ready = true;
+        },
+        isInterstitialReady: () => ready,
+        showInterstitial: async () => {
+          showCalls += 1;
+          ready = false;
+          return true;
+        },
+        preloadRewarded: async () => undefined,
+        isRewardedReady: () => true,
+        showRewarded: async () => {
+          rewardedCalls += 1;
+          return true;
+        },
+      },
+    };
+    assert.equal(isRewardedAdsEnabled(), true);
+    assert.equal(isInterstitialAdsEnabled(), true);
     // 1. Strict readiness guard skips unready interstitial and triggers background preload without stalling
     let skippedCompleted = false;
     const skippedRes = await showInterstitialAd({
@@ -1242,7 +1703,7 @@ test('Wish flow enforces 4-roll delay, supports changing wish, and locks 1x per 
   useGameStore.getState().exitMatchToMenu();
 });
 
-test('Local Pause/Resume and 1x Save Token work in Local/VS Bot and are disabled Online', () => {
+test('Local Pause/Resume and 2x Save Token work in Local/VS Bot and are disabled Online', () => {
   const st0 = useGameStore.getState();
   const setupPlayers = st0.players.map((p, i) => ({
     ...p,
@@ -1264,14 +1725,10 @@ test('Local Pause/Resume and 1x Save Token work in Local/VS Bot and are disabled
   assert.equal(useGameStore.getState().isPaused, false);
   assert.equal(useGameStore.getState().activeModal, null);
 
-  // 2. 1x Save Token protects human pawn from capture once per match, second capture succeeds
-  // Put Seat 0 pawn at pos 5 -> moving 1 lands on pos 6 (shared track index matching Seat 1 pos 57? Let's use shared helper!)
+  // 2. 2x Save Token protects human pawn from capture twice per match, third capture succeeds
   const p0Path6 = 6; // Global ring cell for Seat 0 pos 6
   const pawns = createInitialPawns();
   pawns[0][0] = { status: 'on-path', pos: p0Path6 - 1 }; // Moves +1 to reach Seat 0 pos 6 (global cell = 6, non-safe)
-  // Find Seat 1 pos whose track coordinate matches Seat 0 pos 6
-  const pawnsCaptureCheck = createInitialPawns();
-  pawnsCaptureCheck[0][0] = { status: 'on-path', pos: 6 };
   const s1Path = Array.from({ length: 64 }, (_, idx) => idx).find((pos) => {
     const testPawns = createInitialPawns();
     testPawns[0][0] = { status: 'on-path', pos: 5 };
@@ -1291,7 +1748,7 @@ test('Local Pause/Resume and 1x Save Token work in Local/VS Bot and are disabled
     movesAvailable: [1, 2],
     selectedDieIndex: 0,
     userSelectedDie: true,
-    saveTokenUsedThisMatch: [false, false, false, false, false],
+    saveTokenUsedThisMatch: [0, 0, 0, 0, 0],
   });
 
   // Make Seat 0 human for direct tap capture
@@ -1299,19 +1756,19 @@ test('Local Pause/Resume and 1x Save Token work in Local/VS Bot and are disabled
     players: useGameStore.getState().players.map((p, i) => (i === 0 ? { ...p, isAI: false } : p)),
   });
   useGameStore.getState().handleLocalPawnTap(0, 0);
-  // Capture paused cleanly into Save Token prompt!
+  // 1st Capture paused cleanly into Save Token prompt!
   assert.equal(useGameStore.getState().activeModal, 'saveToken');
   assert.equal(useGameStore.getState().pendingSaveToken?.victimSeat, 1);
   assert.equal(useGameStore.getState().pawns[1][0].status, 'on-path');
 
-  // Victim chooses Save Token -> token stays protected on-path, saveTokenUsedThisMatch[1] becomes true
+  // Victim chooses Save Token #1 -> token stays protected on-path, saveTokenUsedThisMatch[1] becomes 1
   useGameStore.getState().resolveSaveToken('save');
   assert.equal(useGameStore.getState().activeModal, null);
-  assert.equal(useGameStore.getState().saveTokenUsedThisMatch[1], true);
+  assert.equal(useGameStore.getState().saveTokenUsedThisMatch[1], 1);
   assert.equal(useGameStore.getState().pawns[1][0].status, 'on-path');
   assert.equal(useGameStore.getState().pawns[0][0].pos, 6);
 
-  // Second capture on Seat 1 bypasses Save Token (1x limit spent) and captures immediately
+  // 2nd capture on Seat 1 ALSO triggers Save Token (2x per match limit)
   const pawns2 = createInitialPawns();
   pawns2[0][1] = { status: 'on-path', pos: 5 };
   pawns2[1][0] = { status: 'on-path', pos: s1Path };
@@ -1329,6 +1786,33 @@ test('Local Pause/Resume and 1x Save Token work in Local/VS Bot and are disabled
     turnCandidatePawns: [1],
   });
   useGameStore.getState().handleLocalPawnTap(0, 1);
+  assert.equal(useGameStore.getState().activeModal, 'saveToken');
+  assert.equal(useGameStore.getState().pendingSaveToken?.victimSeat, 1);
+
+  // Victim chooses Save Token #2 -> token stays protected on-path, saveTokenUsedThisMatch[1] becomes 2
+  useGameStore.getState().resolveSaveToken('save');
+  assert.equal(useGameStore.getState().activeModal, null);
+  assert.equal(useGameStore.getState().saveTokenUsedThisMatch[1], 2);
+  assert.equal(useGameStore.getState().pawns[1][0].status, 'on-path');
+
+  // 3rd capture on Seat 1 bypasses Save Token (2x limit spent) and captures immediately
+  const pawns3 = createInitialPawns();
+  pawns3[0][2] = { status: 'on-path', pos: 5 };
+  pawns3[1][0] = { status: 'on-path', pos: s1Path };
+  useGameStore.setState({
+    pawns: pawns3,
+    currentPlayer: 0,
+    hasRolled: true,
+    isRolling: false,
+    dice: [1, 2],
+    movesAvailable: [1, 2],
+    selectedDieIndex: 0,
+    userSelectedDie: true,
+    turnRequiredCaptures: 1,
+    turnCapturesMade: 0,
+    turnCandidatePawns: [2],
+  });
+  useGameStore.getState().handleLocalPawnTap(0, 2);
   assert.equal(useGameStore.getState().activeModal, null);
   assert.equal(useGameStore.getState().pawns[1][0].status, 'home');
 
@@ -1639,14 +2123,14 @@ test('All 20 Gen-Z dialogue packs contain 10 authentic lines per event with male
   assert.ok(genderedIdx >= 0, 'ur.json turn should contain gendered male/female phrasing');
 });
 
-test('Marvel Heroes tokens support all 10 hero styles, locomotion modes, Superhero Orchestra BGM, portraits, and WebGL shader celebrations', () => {
-  // hero_mix resolves 5 distinct Marvel heroes across seats 0..4 including Hulk
+test('Cosmic Guardians tokens support all 10 guardian styles, locomotion modes, Epic Arena Orchestra BGM, portraits, and WebGL shader celebrations', () => {
+  // hero_mix resolves 5 distinct Cosmic Guardians across seats 0..4 including Jade Colossus
   const heroMix = [0, 1, 2, 3, 4].map((seat) => resolveCharacterId('hero_mix', seat));
   assert.equal(new Set(heroMix).size, 5);
   assert.deepEqual(heroMix, ['hero_iron', 'hero_spidey', 'hero_cap', 'hero_thor', 'hero_hulk']);
   assert.equal(heroMix.every((id) => isMarvelHeroCharacter(id)), true);
 
-  // Movie-accurate locomotion classification for Marvel heroes
+  // Locomotion classification for Cosmic Guardians
   for (const flyer of ['hero_iron', 'hero_thor', 'hero_strange', 'hero_scarlet'] as const) {
     assert.equal(getTokenLocomotionMode(flyer), 'fly');
   }
@@ -1656,8 +2140,10 @@ test('Marvel Heroes tokens support all 10 hero styles, locomotion modes, Superhe
     assert.equal(getTokenLocomotionMode(walker), 'walk');
   }
 
-  // Superhero Orchestra BGM track is registered and persists via runSdk
-  assert.ok(MUSIC_TRACKS.some((t) => t.id === 'heroic-cinema'));
+  // Epic Arena Orchestra BGM track is registered and persists via runSdk
+  const arenaTrack = MUSIC_TRACKS.find((t) => t.id === 'heroic-cinema');
+  assert.ok(arenaTrack);
+  assert.ok(arenaTrack.label.includes('Epic Arena Orchestra'));
 
   // Ad-unlock progression locks hero_mix and all 10 Marvel heroes initially, and unlocks per-item cleanly
   let prog = createInitialProgression(getDefaultPreferences());
@@ -1844,13 +2330,13 @@ test('Marvel Heroes tokens support all 10 hero styles, locomotion modes, Superhe
   assert.ok(Math.abs(hulkShake.x) > 0 || Math.abs(hulkShake.y) > 0);
   assert.deepEqual(getHeroCameraShakeOffset('hero_hulk', 40, true), { x: 0, y: 0, rotDeg: 0 });
 
-  assert.equal(getTokenDisplayBadge('hero_iron').title, 'Iron Man');
+  assert.equal(getTokenDisplayBadge('hero_iron').title, 'Sky Blazer');
   assert.equal(getTokenDisplayBadge(null).title, 'Classic Champion');
 
   useGameStore.getState().startLocalMatch(false);
   useGameStore.getState().triggerTokenCelebration(0, 'center_home');
   const cel = useGameStore.getState().tokenCelebration;
-  assert.ok(cel && cel.charId === 'hero_iron' && cel.tokenTitle === 'Iron Man');
+  assert.ok(cel && cel.charId === 'hero_iron' && cel.tokenTitle === 'Sky Blazer');
   useGameStore.getState().clearTokenCelebration();
   assert.equal(useGameStore.getState().tokenCelebration, null);
   useGameStore.getState().exitMatchToMenu();
@@ -2538,7 +3024,7 @@ test('5-Way Daily Missions pool, match-scoped capture3_5way, Streak Day 5+ cap, 
     assert.equal(chest5.streakBonus, MAX_STREAK_BONUS_GEMS);
     assert.equal(chest5.gemsAwarded, 80 + BASE_CHEST_GEMS + MAX_STREAK_BONUS_GEMS);
 
-    // 4. Royal Crown Board & Dice are Gems-Only: excluded from Free Daily Spin & Bonus Spin rotation
+    // 4. Royal Crown Board & Dice are Gems-Only: excluded from Free Daily Reward & Bonus Reward rotation
     assert.equal(isGemsOnlyItem('boardLayouts', 'royal_crown'), true);
     assert.equal(isGemsOnlyItem('diceLayouts', 'crown_royal'), true);
     let spinState = createInitialProgression(getDefaultPreferences(), day5);
@@ -2631,7 +3117,7 @@ test('Final outside runner with [6, 4] cannot win via single die when others sit
   assert.equal(canMovePawn(pawnsBlocked, 0, 3, 6, [6, 4], [6, 4]), false);
   assert.equal(canAnyPawnMove(pawnsBlocked, 0, [6, 4], [6, 4]), false);
 
-  // 2) At pos 58 with [6, 4] (total 10): single 6 (58->64) is blocked, while combined 10 (58->68) wins cleanly!
+  // 2) At pos 58 with [6, 4] (total 10): single 6 (58->64) is blocked, single click only uses single die 4 (58->62, never 'combined'), while double-click combined 10 (58->68) wins cleanly!
   const pawnsTotal10Inside = createInitialPawns();
   pawnsTotal10Inside[0][0] = { status: 'on-path', pos: 66 };
   pawnsTotal10Inside[0][1] = { status: 'on-path', pos: 67 };
@@ -2640,22 +3126,22 @@ test('Final outside runner with [6, 4] cannot win via single die when others sit
   assert.equal(canMovePawn(pawnsTotal10Inside, 0, 3, 6, [6, 4], [6, 4]), false);
   assert.equal(canMovePawn(pawnsTotal10Inside, 0, 3, 10, [6, 4], [6, 4]), true);
   assert.deepEqual(resolvePawnTapMove(pawnsTotal10Inside, 0, 3, [6, 4], [6, 4], 0, false), {
-    dieIdx: 'combined',
-    steps: 10,
+    dieIdx: 1,
+    steps: 4,
   });
   const aiPick58 = pickBestAIMove(pawnsTotal10Inside, 0, [6, 4], [6, 4], { personality: 'Strategist' });
   assert.ok(aiPick58.move);
   assert.equal(aiPick58.move.dieIdx, 'combined');
   assert.equal(aiPick58.move.steps, 10);
 
-  // 3) At pos 59 with [6, 4] (total 10): combined 10 reaches Centre Home (Gul 69) cleanly
+  // 3) At pos 59 with [6, 4] (total 10): single click never returns 'combined'; at pos 61 with [5, 3] single click returns null (only double-click 8 wins to 69)
   pawnsTotal10Inside[0][3] = { status: 'on-path', pos: 59 };
   assert.equal(canMovePawn(pawnsTotal10Inside, 0, 3, 6, [6, 4], [6, 4]), false);
   assert.equal(canMovePawn(pawnsTotal10Inside, 0, 3, 10, [6, 4], [6, 4]), true);
-  assert.deepEqual(resolvePawnTapMove(pawnsTotal10Inside, 0, 3, [6, 4], [6, 4], 0, false), {
-    dieIdx: 'combined',
-    steps: 10,
-  });
+  assert.notEqual(resolvePawnTapMove(pawnsTotal10Inside, 0, 3, [6, 4], [6, 4], 0, false)?.dieIdx, 'combined');
+  pawnsTotal10Inside[0][3] = { status: 'on-path', pos: 61 };
+  assert.equal(resolvePawnTapMove(pawnsTotal10Inside, 0, 3, [5, 3], [5, 3], 0, false), null);
+  assert.equal(canMovePawn(pawnsTotal10Inside, 0, 3, 8, [5, 3], [5, 3]), true);
 
   // 4) If an inner coloured-path token CAN legally spend the other die first (65 + 4 = 69 Gul),
   //    then the outside token MUST NOT jump in first with 4; once 4 is spent on 65->69, remaining 6 enters 60->66!
@@ -2696,6 +3182,1393 @@ test('Final outside runner with [6, 4] cannot win via single die when others sit
   assert.equal(canMovePawn(pawns62, 0, 3, 6, [6, 2], [6, 2]), false); // cannot skip 2
   assert.equal(canMovePawn(pawns62, 0, 0, 2, [6, 2], [6, 2]), true);  // spend 2 inside first
 });
+
+test('Strict Full-Total ("Poora-Total") Rule for lone active token inside coloured home stretch (64..68)', () => {
+  // Exact scenario from specification:
+  // Blue has 1 token in Gul (HOME=69), 2 in Base (IN_BASE=-1), and 1 lone active token inside coloured stretch at pos 65 (4 away from 69).
+  const pawnsLoneInside = createInitialPawns();
+  pawnsLoneInside[0][0] = { status: 'finished', pos: CENTER_HOME_POS };
+  pawnsLoneInside[0][1] = { status: 'home', pos: -1 };
+  pawnsLoneInside[0][2] = { status: 'home', pos: -1 };
+  pawnsLoneInside[0][3] = { status: 'on-path', pos: 65 };
+
+  // Roll [2, 3] (sum = 5 -> overshoots 69): moving 2 (65->67) leaves 3 unplayable; moving 3 (65->68) leaves 2 unplayable.
+  assert.equal(canMovePawn(pawnsLoneInside, 0, 3, 2, [2, 3], [2, 3]), false);
+  assert.equal(canMovePawn(pawnsLoneInside, 0, 3, 3, [2, 3], [2, 3]), false);
+  assert.equal(canMovePawn(pawnsLoneInside, 0, 3, 5, [2, 3], [2, 3]), false);
+  assert.equal(canAnyPawnMove(pawnsLoneInside, 0, [2, 3], [2, 3]), false);
+  assert.equal(getLegalMoves(pawnsLoneInside, 0, [2, 3], [2, 3]).length, 0);
+
+  // Also at pos 68 (1 away from 69) with [1, 4]: moving 1 reaches Gul (69) leaving 4 completely unspent -> blocked!
+  pawnsLoneInside[0][3] = { status: 'on-path', pos: 68 };
+  assert.equal(canMovePawn(pawnsLoneInside, 0, 3, 1, [1, 4], [1, 4]), false);
+  assert.equal(getLegalMoves(pawnsLoneInside, 0, [1, 4], [1, 4]).length, 0);
+
+  // When combined total fits (e.g. pos 65 rolling [2, 2] -> 69), both single-first and combined 4 keep both dice spendable!
+  pawnsLoneInside[0][3] = { status: 'on-path', pos: 65 };
+  assert.equal(canMovePawn(pawnsLoneInside, 0, 3, 2, [2, 2], [2, 2]), true);
+  assert.equal(canMovePawn(pawnsLoneInside, 0, 3, 4, [2, 2], [2, 2]), true);
+
+  // Rolling [6, 3] with Base tokens available:
+  // Option A: spend 6 to deploy Base token (pawn 1/2), leaving 3 for pos 65 -> 68
+  // Option B: spend 3 on pos 65 -> 68 (or at pos 66 -> 69), leaving 6 to deploy Base token!
+  assert.equal(canMovePawn(pawnsLoneInside, 0, 1, 6, [6, 3], [6, 3]), true);
+  assert.equal(canMovePawn(pawnsLoneInside, 0, 3, 3, [6, 3], [6, 3]), true);
+  assert.ok(getLegalMoves(pawnsLoneInside, 0, [6, 3], [6, 3]).length >= 3);
+
+  pawnsLoneInside[0][3] = { status: 'on-path', pos: 66 };
+  assert.equal(canMovePawn(pawnsLoneInside, 0, 3, 3, [6, 3], [6, 3]), true);
+  assert.equal(canMovePawn(pawnsLoneInside, 0, 1, 6, [6, 3], [6, 3]), true);
+
+  // If NO tokens remain in Base (all others finished), [6, 3] at pos 65 is blocked because 6 cannot deploy & 65+3 leaves 6 unplayable!
+  const pawnsNoBase = createInitialPawns();
+  pawnsNoBase[0][0] = { status: 'finished', pos: CENTER_HOME_POS };
+  pawnsNoBase[0][1] = { status: 'finished', pos: CENTER_HOME_POS };
+  pawnsNoBase[0][2] = { status: 'finished', pos: CENTER_HOME_POS };
+  pawnsNoBase[0][3] = { status: 'on-path', pos: 65 };
+  assert.equal(getLegalMoves(pawnsNoBase, 0, [6, 3], [6, 3]).length, 0);
+
+  // Multi-token boards also obey Universal Complete-Roll ("Poora-Total"):
+  // 1) [finished, home, 67, 65] + [2, 3]: moving 65->67 on 2 strands die 3 (blocked!), while 65->68 on 3 (leaving 67+2) and 67->69 on 2 (leaving 65+3) both spend all dice!
+  const pawnsMultiActive = createInitialPawns();
+  pawnsMultiActive[0][0] = { status: 'finished', pos: CENTER_HOME_POS };
+  pawnsMultiActive[0][1] = { status: 'home', pos: -1 };
+  pawnsMultiActive[0][2] = { status: 'on-path', pos: 67 };
+  pawnsMultiActive[0][3] = { status: 'on-path', pos: 65 };
+  assert.equal(canMovePawn(pawnsMultiActive, 0, 3, 2, [2, 3], [2, 3]), false);
+  assert.equal(canMovePawn(pawnsMultiActive, 0, 3, 3, [2, 3], [2, 3]), true);
+  assert.equal(canMovePawn(pawnsMultiActive, 0, 2, 2, [2, 3], [2, 3]), true);
+
+  // 2) Exact scenario: 2 in Base, 1 needing 2 to Gul (pos 67), 1 needing 4 to Gul (pos 65), dice [5, 3]
+  //    -> neither 67 nor 65 nor Base can use 5, so 3 on 65 is ALSO blocked -> 0 legal moves -> turn passes!
+  const pawnsTwoBaseTwoColored = createInitialPawns();
+  pawnsTwoBaseTwoColored[0][0] = { status: 'home', pos: -1 };
+  pawnsTwoBaseTwoColored[0][1] = { status: 'home', pos: -1 };
+  pawnsTwoBaseTwoColored[0][2] = { status: 'on-path', pos: 67 };
+  pawnsTwoBaseTwoColored[0][3] = { status: 'on-path', pos: 65 };
+  assert.equal(canMovePawn(pawnsTwoBaseTwoColored, 0, 3, 3, [5, 3], [5, 3]), false);
+  assert.equal(canAnyPawnMove(pawnsTwoBaseTwoColored, 0, [5, 3], [5, 3]), false);
+  assert.equal(getLegalMoves(pawnsTwoBaseTwoColored, 0, [5, 3], [5, 3]).length, 0);
+
+  // 3) 3 active tokens inside coloured stretch ([home, 67, 67, 68]) rolling [5, 2] -> 2 cannot complete 5 -> 0 legal moves!
+  const pawnsThreeColored = createInitialPawns();
+  pawnsThreeColored[0][0] = { status: 'home', pos: -1 };
+  pawnsThreeColored[0][1] = { status: 'on-path', pos: 67 };
+  pawnsThreeColored[0][2] = { status: 'on-path', pos: 67 };
+  pawnsThreeColored[0][3] = { status: 'on-path', pos: 68 };
+  assert.equal(canMovePawn(pawnsThreeColored, 0, 1, 2, [5, 2], [5, 2]), false);
+  assert.equal(canAnyPawnMove(pawnsThreeColored, 0, [5, 2], [5, 2]), false);
+  assert.equal(getLegalMoves(pawnsThreeColored, 0, [5, 2], [5, 2]).length, 0);
+
+  // 4) [home, home, 68, 61] rolling [5, 3] -> single dies blocked on 61, combined 8 (61 -> 69) remains legal!
+  const pawns61And68 = createInitialPawns();
+  pawns61And68[0][0] = { status: 'home', pos: -1 };
+  pawns61And68[0][1] = { status: 'home', pos: -1 };
+  pawns61And68[0][2] = { status: 'on-path', pos: 68 };
+  pawns61And68[0][3] = { status: 'on-path', pos: 61 };
+  assert.equal(canAnyPawnMove(pawns61And68, 0, [5, 3], [5, 3]), true);
+  assert.ok(getLegalMoves(pawns61And68, 0, [5, 3], [5, 3]).some((m) => m.pawnIdx === 3 && m.dieIdx === 'combined' && m.steps === 8));
+});
+
+test('100% Device-Only Adaptive AI: safe JSON parsing, local learning, online isolation, bounded scoring, and NO/YES Clear Storage flows', () => {
+  // 1. Source isolation check: aiAdaptiveProfile.ts code must NEVER reference Supabase, fetch, or sockets
+  const moduleSrc = fs
+    .readFileSync(path.resolve(process.cwd(), 'src/state/aiAdaptiveProfile.ts'), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  assert.equal(/supabase/i.test(moduleSrc), false);
+  assert.equal(/\bfetch\s*\(/i.test(moduleSrc), false);
+  assert.equal(/socket\.io|multiplayerClient/i.test(moduleSrc), false);
+
+  // 2. Numeric clamping & malformed data sanitization
+  const clamped = sanitizeAiAdaptiveProfile({
+    skillLevel: 9999,
+    aggression: -5,
+    riskTolerance: Infinity,
+    captureRate: Number.NaN,
+    safePlayRate: 2.5,
+    gamesPlayed: 4,
+    winsAgainstAi: 99,
+    wishHabits: {
+      recentPairs: [[6, 6], [7, -2], [3, 4]],
+      totalWishesSet: -10,
+    },
+  });
+  assert.equal(clamped.skillLevel, 100);
+  assert.equal(clamped.aggression, 0);
+  assert.equal(clamped.riskTolerance, 0.5);
+  assert.equal(clamped.captureRate, 0.25);
+  assert.equal(clamped.safePlayRate, 1);
+  assert.equal(clamped.winsAgainstAi, 4);
+  assert.deepEqual(clamped.wishHabits.recentPairs, [
+    [6, 5],
+    [6, 1],
+    [3, 4],
+  ]);
+
+  const prevStorage = (globalThis as { localStorage?: Storage }).localStorage;
+  const mem = new Map<string, string>();
+  const mockStorage: Storage = {
+    get length() {
+      return mem.size;
+    },
+    clear: () => mem.clear(),
+    getItem: (k: string) => (mem.has(k) ? mem.get(k)! : null),
+    key: (i: number) => Array.from(mem.keys())[i] ?? null,
+    removeItem: (k: string) => {
+      mem.delete(k);
+    },
+    setItem: (k: string, v: string) => {
+      mem.set(k, String(v));
+    },
+  };
+  (globalThis as { localStorage?: Storage }).localStorage = mockStorage;
+
+  try {
+    // Corrupted JSON never throws
+    mem.set(AI_ADAPTIVE_PROFILE_KEY, '{corrupt_json');
+    assert.equal(loadAiAdaptiveProfile().skillLevel, createDefaultAiAdaptiveProfile().skillLevel);
+
+    // 3. Gradual offline learning updates profile & marker; online calls strictly no-op
+    mem.clear();
+    const initial = saveAiAdaptiveProfile(createDefaultAiAdaptiveProfile(1000));
+    assert.equal(hasAiAdaptiveTrainedFile(), true);
+    assert.ok(loadAiAdaptiveMarker());
+
+    const onlineIgnoredMove = recordHumanMoveObservation(
+      { capturedCount: 2, landedSafeOrStack: true, landedExposed: false, enteredColoredOrHome: true },
+      true,
+      2000,
+    );
+    assert.equal(onlineIgnoredMove, null);
+    assert.equal(loadAiAdaptiveProfile().humanMovesObserved, 0);
+
+    const onlineIgnoredWish = recordHumanWishHabit([4, 3], true, 2500);
+    assert.equal(onlineIgnoredWish, null);
+
+    const onlineIgnoredMatch = recordLocalMatchOutcomeAgainstAi(
+      { won: true, humanCaptures: 4, humanTimesCaptured: 0, hasAiOpponents: true, isOnline: true },
+      3000,
+    );
+    assert.equal(onlineIgnoredMatch, null);
+
+    // Local human aggressive play + Lucky 7 wish + win vs AI
+    const afterMove = recordHumanMoveObservation(
+      { capturedCount: 1, landedSafeOrStack: false, landedExposed: false, enteredColoredOrHome: true },
+      false,
+      4000,
+    );
+    assert.ok(afterMove && afterMove.humanMovesObserved === 1);
+    assert.ok(afterMove.skillLevel > initial.skillLevel);
+
+    const afterWish = recordHumanWishHabit([4, 3], false, 5000);
+    assert.ok(afterWish && afterWish.wishHabits.lucky7WishCount === 1);
+
+    const afterWin = recordLocalMatchOutcomeAgainstAi(
+      { won: true, humanCaptures: 3, humanTimesCaptured: 1, hasAiOpponents: true, isOnline: false },
+      6000,
+    );
+    assert.ok(afterWin && afterWin.gamesPlayed === 1 && afterWin.winsAgainstAi === 1);
+
+    // 4. Bounded tactical modifiers never break legality or compulsory captures
+    const mods = computeAdaptiveAiModifiers(afterWin!);
+    assert.ok(mods.ambushWeight >= -35 && mods.ambushWeight <= 45);
+    assert.ok(mods.safetyWeight >= -30 && mods.safetyWeight <= 45);
+    assert.ok(mods.exposurePenalty >= -25 && mods.exposurePenalty <= 45);
+    assert.ok(mods.roadblockBonus >= -20 && mods.roadblockBonus <= 40);
+    assert.ok(mods.sprintBonus >= -15 && mods.sprintBonus <= 25);
+
+    const extremeModPick = pickBestAIMove(createInitialPawns(), 0, [6, 2], [6, 2], {
+      personality: 'Strategist',
+      adaptiveModifiers: {
+        ambushWeight: 9999,
+        safetyWeight: -9999,
+        exposurePenalty: 9999,
+        roadblockBonus: 9999,
+        sprintBonus: -9999,
+      },
+    });
+    assert.ok(extremeModPick.move);
+    assert.equal(extremeModPick.move.steps, 6);
+
+    // 5. Clear Storage NO ("No, Keep AI Trained File"): clears non-AI keys, keeps AI trained file intact
+    for (const key of NON_AI_APP_STORAGE_KEYS) {
+      mem.set(key, JSON.stringify({ dummy: true }));
+    }
+    const skillBeforeNo = loadAiAdaptiveProfile().skillLevel;
+    const noRes = useGameStore.getState().clearAppStorageSafeAction(false);
+    assert.equal(noRes.keptAiProfile, true);
+    for (const key of NON_AI_APP_STORAGE_KEYS) {
+      assert.equal(mem.has(key), false, `Expected non-AI key ${key} to be deleted`);
+    }
+    assert.equal(mem.has(AI_ADAPTIVE_PROFILE_KEY), true);
+    assert.equal(mem.has(AI_ADAPTIVE_MARKER_KEY), true);
+    assert.equal(loadAiAdaptiveProfile().skillLevel, skillBeforeNo);
+    assert.equal(useGameStore.getState().aiAdaptiveProfile.gamesPlayed, 1);
+
+    // Direct helper clearStorageKeepingAiProfile also protects AI keys even if passed explicitly
+    mem.set(NON_AI_APP_STORAGE_KEYS[0], '1');
+    const guardedNo = clearStorageKeepingAiProfile([
+      NON_AI_APP_STORAGE_KEYS[0],
+      AI_ADAPTIVE_PROFILE_KEY,
+      AI_ADAPTIVE_MARKER_KEY,
+    ]);
+    assert.equal(guardedNo.keptAiProfile, true);
+    assert.equal(mem.has(NON_AI_APP_STORAGE_KEYS[0]), false);
+    assert.equal(mem.has(AI_ADAPTIVE_PROFILE_KEY), true);
+
+    // 6. Clear Storage YES ("Yes, Delete All"): deletes non-AI + AI profile and initializes fresh default
+    mem.set(NON_AI_APP_STORAGE_KEYS[0], '1');
+    const yesRes = useGameStore.getState().clearAppStorageSafeAction(true);
+    assert.equal(yesRes.keptAiProfile, false);
+    assert.match(yesRes.message, /learn again from scratch/i);
+    assert.equal(mem.has(NON_AI_APP_STORAGE_KEYS[0]), false);
+    assert.equal(yesRes.profile.gamesPlayed, 0);
+    assert.equal(yesRes.profile.skillLevel, 35);
+    assert.equal(useGameStore.getState().aiAdaptiveProfile.gamesPlayed, 0);
+
+    const directYes = clearAllStorageIncludingAiProfile();
+    assert.equal(directYes.keptAiProfile, false);
+    assert.equal(directYes.profile.humanMovesObserved, 0);
+  } finally {
+    if (prevStorage === undefined) {
+      delete (globalThis as { localStorage?: Storage }).localStorage;
+    } else {
+      (globalThis as { localStorage?: Storage }).localStorage = prevStorage;
+    }
+  }
+});
+
+test('Compliance: Banner ad slot requires loaded banner, Adaptive AI ignores unrevealed Wishes, and Guide texts match rules/UI', () => {
+  const prevWindow = (globalThis as { window?: { __LUDO_AD_SDK__?: unknown } }).window;
+  try {
+    // 1. Banner ad slot only active when real banner has loaded (not when only rewarded/interstitial attached)
+    (globalThis as { window?: { __LUDO_AD_SDK__?: unknown } }).window = {
+      __LUDO_AD_SDK__: {
+        approved: true,
+        showInterstitial: () => true,
+        showRewarded: () => true,
+      },
+    };
+    assert.equal(isBannerAdLoaded('hud_banner'), false);
+
+    (globalThis as { window?: { __LUDO_AD_SDK__?: unknown } }).window = {
+      __LUDO_AD_SDK__: {
+        approved: true,
+        bannerLoaded: true,
+      },
+    };
+    assert.equal(isBannerAdLoaded('hud_banner'), true);
+
+    (globalThis as { window?: { __LUDO_AD_SDK__?: unknown } }).window = {
+      __LUDO_AD_SDK__: {
+        approved: false,
+        bannerLoaded: true,
+      },
+    };
+    assert.equal(isBannerAdLoaded('hud_banner'), false);
+  } finally {
+    if (prevWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = prevWindow;
+    }
+    resetAdServiceForTests();
+  }
+
+  // 2. Adaptive AI must NOT read human unrevealed Wish numbers during setMatchWish; only after Wish is rolled
+  const prevStorage = (globalThis as { localStorage?: Storage }).localStorage;
+  const mem = new Map<string, string>();
+  (globalThis as { localStorage?: Storage }).localStorage = {
+    get length() {
+      return mem.size;
+    },
+    clear: () => mem.clear(),
+    getItem: (k: string) => (mem.has(k) ? mem.get(k)! : null),
+    key: (idx: number) => Array.from(mem.keys())[idx] ?? null,
+    removeItem: (k: string) => {
+      mem.delete(k);
+    },
+    setItem: (k: string, v: string) => {
+      mem.set(k, String(v));
+    },
+  };
+  try {
+    useGameStore.getState().clearAppStorageSafeAction(true);
+    const st0 = useGameStore.getState();
+    const soloPlayers = st0.players.map((p, i) => ({
+      ...p,
+      isAI: i !== 0,
+      wishSet: false,
+      wish: [1, 2] as [number, number],
+    }));
+    useGameStore.setState({ players: soloPlayers });
+    useGameStore.getState().startLocalMatch(false);
+
+    // Human sets an unrevealed Wish [6, 4]: AI must NOT record wishHabits yet
+    useGameStore.getState().setMatchWish(0, [6, 4]);
+    assert.equal(useGameStore.getState().aiAdaptiveProfile.wishHabits.totalWishesSet, 0);
+    assert.equal(useGameStore.getState().aiAdaptiveProfile.wishHabits.recentPairs.length, 0);
+    assert.equal(loadAiAdaptiveProfile().wishHabits.totalWishesSet, 0);
+
+    // Advance countdown to 0 and roll the Wish -> now AI may record the revealed Wish [6, 4]
+    useGameStore.setState({
+      currentPlayer: 0,
+      hasRolled: false,
+      isRolling: false,
+      isPaused: false,
+      adOverlayOpen: false,
+      turnAutoPlay: false,
+      wishRollsRemaining: [0, 0, 0, 0, 0],
+    });
+    useGameStore.getState().rollLocalDice(true);
+    assert.equal(useGameStore.getState().aiAdaptiveProfile.wishHabits.totalWishesSet, 1);
+    assert.equal(useGameStore.getState().aiAdaptiveProfile.wishHabits.highSumWishCount, 1);
+    assert.equal(loadAiAdaptiveProfile().wishHabits.totalWishesSet, 1);
+    assert.equal(loadAiAdaptiveProfile().wishHabits.recentPairs.length, 1);
+    useGameStore.getState().exitMatchToMenu();
+  } finally {
+    if (prevStorage === undefined) {
+      delete (globalThis as { localStorage?: Storage }).localStorage;
+    } else {
+      (globalThis as { localStorage?: Storage }).localStorage = prevStorage;
+    }
+  }
+
+  // 3. Guide cards & translations checks (Final Rules v2 alignment)
+  const step1 = HOW_TO_PLAY_CARDS.find((c) => c.id === 'step-1');
+  const step4 = HOW_TO_PLAY_CARDS.find((c) => c.id === 'step-4');
+  const step5 = HOW_TO_PLAY_CARDS.find((c) => c.id === 'step-5');
+  const guide1 = HOW_TO_PLAY_CARDS.find((c) => c.id === 'guide-1');
+  const guide2 = HOW_TO_PLAY_CARDS.find((c) => c.id === 'guide-2');
+  const guide4 = HOW_TO_PLAY_CARDS.find((c) => c.id === 'guide-4');
+  const guide6 = HOW_TO_PLAY_CARDS.find((c) => c.id === 'guide-6');
+  const guide7 = HOW_TO_PLAY_CARDS.find((c) => c.id === 'guide-7');
+  const guide8 = HOW_TO_PLAY_CARDS.find((c) => c.id === 'guide-8');
+  const guide10 = HOW_TO_PLAY_CARDS.find((c) => c.id === 'guide-10');
+  const guide11 = HOW_TO_PLAY_CARDS.find((c) => c.id === 'guide-11');
+  const guide13 = HOW_TO_PLAY_CARDS.find((c) => c.id === 'guide-13');
+  const guide14 = HOW_TO_PLAY_CARDS.find((c) => c.id === 'guide-14');
+  assert.ok(step1 && step4 && step5 && guide1 && guide2 && guide4 && guide6 && guide7 && guide8 && guide10 && guide11 && guide13 && guide14);
+  assert.equal(HOW_TO_PLAY_CARDS.filter((c) => c.section === 'rules').length, 14);
+  assert.ok(TRANSLATIONS.en.tab_rules.includes('1–14'));
+  assert.ok(TRANSLATIONS.en.start_tourney.toLowerCase().includes('coming soon'));
+  assert.ok(TRANSLATIONS.en.step1_desc.includes('0 required') && TRANSLATIONS.en.step1_desc.includes('2 required'));
+  assert.ok(TRANSLATIONS.en.step5_desc.includes('58%') && TRANSLATIONS.en.step5_desc.includes('78%'));
+  assert.ok(step5.desc.includes('58%') && step5.desc.includes('78%') && step5.bullets?.[0]?.includes('35%') && step5.bullets?.[1]?.includes('22%'));
+  assert.ok(step4.bullets?.[1]?.includes('1, 2, or 3+ active tokens') && guide1.desc.includes('1, 2, or 3+ active tokens'));
+  assert.ok(guide2.title.includes('Complete-Roll Rule') && guide2.bullets?.[1]?.includes('1, 2, or 3+ active tokens'));
+  assert.ok(!/temporary (ally|truce)/i.test(TRANSLATIONS.en.step5_desc));
+  assert.ok(TRANSLATIONS.en.guide3_title.startsWith('6. '));
+  assert.ok(guide4.desc.includes('ONE bonus turn per capturing move') && guide4.desc.includes('Save Your Token'));
+  assert.ok(guide6.desc.includes('exposed 3rd token') && guide6.desc.includes('NO bonus turn'));
+  assert.ok(TRANSLATIONS.en.guide3_desc.includes('Pair') && TRANSLATIONS.en.guide3_desc.includes('auto-captures'));
+  assert.ok(TRANSLATIONS.en.guide7_b1.includes('whether 2 or 3+ enemy tokens') && TRANSLATIONS.en.guide7_b1.includes('capped at 2'));
+  assert.ok(TRANSLATIONS.en.guide7_b3.includes('skipped capture #2') && TRANSLATIONS.en.guide7_b3.includes('cancels any bonus turn'));
+  for (const lang of Object.keys(TRANSLATIONS) as Array<keyof typeof TRANSLATIONS>) {
+    assert.ok(TRANSLATIONS[lang].step1_desc && TRANSLATIONS[lang].step1_desc.length > 20, `Missing step1_desc in ${lang}`);
+    assert.ok(TRANSLATIONS[lang].step4_b2 && TRANSLATIONS[lang].step4_b2.length > 20, `Missing step4_b2 in ${lang}`);
+    assert.ok(TRANSLATIONS[lang].guide1_desc && TRANSLATIONS[lang].guide1_desc.length > 20, `Missing guide1_desc in ${lang}`);
+    assert.ok(TRANSLATIONS[lang].guide2_title && TRANSLATIONS[lang].guide2_title.length > 5, `Missing guide2_title in ${lang}`);
+    assert.ok(TRANSLATIONS[lang].guide2_b2 && TRANSLATIONS[lang].guide2_b2.length > 20, `Missing guide2_b2 in ${lang}`);
+    assert.ok(TRANSLATIONS[lang].guide2_b3 && TRANSLATIONS[lang].guide2_b3.length > 20, `Missing guide2_b3 in ${lang}`);
+    assert.ok(TRANSLATIONS[lang].step5_desc && TRANSLATIONS[lang].step5_desc.length > 20, `Missing step5_desc in ${lang}`);
+    const hasBalancedNums =
+      lang === 'fa'
+        ? TRANSLATIONS[lang].step5_desc.includes('۵۸') && TRANSLATIONS[lang].step5_desc.includes('۷۸')
+        : lang === 'bn'
+          ? TRANSLATIONS[lang].step5_desc.includes('৫৮') && TRANSLATIONS[lang].step5_desc.includes('৭৮')
+          : TRANSLATIONS[lang].step5_desc.includes('58') && TRANSLATIONS[lang].step5_desc.includes('78');
+    assert.ok(hasBalancedNums, `Expected Balanced 58/78 thresholds in step5_desc for ${lang}`);
+    assert.ok(TRANSLATIONS[lang].guide7_b1 && TRANSLATIONS[lang].guide7_b1.length > 20, `Missing guide7_b1 in ${lang}`);
+    assert.ok(TRANSLATIONS[lang].guide7_b3 && TRANSLATIONS[lang].guide7_b3.length > 20, `Missing guide7_b3 in ${lang}`);
+  }
+  assert.ok(!guide8.bullets?.some((b) => /single-die Gul rolls auto-pass/i.test(b)));
+  assert.ok(guide10.bullets?.some((b) => b.includes('Rewarded Ad') && b.includes('20 Virtual Gems')));
+  assert.ok(guide11.bullets?.some((b) => b.includes('automatically chooses PASS')));
+  assert.ok(guide14.bullets?.some((b) => b.includes('2x Per Match')));
+});
+
+test('3-token stack exposes ONLY 3rd token to 1 attacker while Pair survives; 4-token stack forms 2 Pairs needing 4 attackers', () => {
+  // Find a non-safe shared square between Seat 0 and Seat 1
+  const path0 = getPawnPath(0);
+  const path1 = getPawnPath(1);
+  let p0Pos = -1;
+  let p1Pos = -1;
+  for (let i = 10; i <= 50; i++) {
+    const s0 = path0[i];
+    const match = path1.findIndex((s1, idx) => idx >= 5 && idx < COLORED_PATH_START_POS && s1.arm === s0.arm && s1.c === s0.c && s1.r === s0.r);
+    if (match >= 0) {
+      p0Pos = i;
+      p1Pos = match;
+      break;
+    }
+  }
+  assert.ok(p0Pos >= 10 && p1Pos >= 5);
+
+  // Helper check on getCapturableVictimIndices
+  assert.deepEqual(getCapturableVictimIndices([0, 1], 1), []);
+  assert.deepEqual(getCapturableVictimIndices([0, 1], 2), [0, 1]);
+  assert.deepEqual(getCapturableVictimIndices([0, 1, 2], 1), [2]);
+  assert.deepEqual(getCapturableVictimIndices([0, 1, 2], 2), [0, 1, 2]);
+  assert.deepEqual(getCapturableVictimIndices([0, 1, 2, 3], 1), []);
+  assert.deepEqual(getCapturableVictimIndices([0, 1, 2, 3], 2), []);
+  assert.deepEqual(getCapturableVictimIndices([0, 1, 2, 3], 3), []);
+  assert.deepEqual(getCapturableVictimIndices([0, 1, 2, 3], 4), [0, 1, 2, 3]);
+
+  // 1) Seat 0 stacks 3 tokens (2 + 1) at p0Pos; Seat 1 lands with 1 attacker -> ONLY 3rd token is captured, Pair survives, Seat 1 stays on square
+  const pawns = createInitialPawns();
+  const stats = createInitialPlayerStats();
+  pawns[0][0] = { status: 'on-path', pos: p0Pos };
+  pawns[0][1] = { status: 'on-path', pos: p0Pos };
+  pawns[0][2] = { status: 'on-path', pos: p0Pos };
+  pawns[1][0] = { status: 'on-path', pos: p1Pos - 3 };
+  pawns[1][1] = { status: 'on-path', pos: p1Pos - 4 };
+
+  const out1 = executePawnMove(pawns, stats, 1, 0, 3, [3, 4], [3, 4]);
+  assert.equal(out1.moved, true);
+  assert.equal(out1.capturedVictims.length, 1);
+  assert.equal(out1.capturedVictims[0].playerIdx, 0);
+  assert.equal(out1.capturedVictims[0].pawnIdx, 2);
+  assert.equal(pawns[0][2].status, 'home');
+  assert.equal(pawns[0][0].status, 'on-path');
+  assert.equal(pawns[0][1].status, 'on-path');
+  assert.equal(pawns[1][0].status, 'on-path');
+  assert.equal(pawns[1][0].pos, p1Pos);
+  assert.equal(stats[1].captures_made, 1);
+  assert.equal(stats[0].times_captured, 1);
+
+  // 2) Seat 1 brings 2nd attacker to that square (forming 2 attackers) -> now captures Seat 0's surviving 2-token Pair!
+  const out2 = executePawnMove(pawns, stats, 1, 1, 4, [3, 4], [4]);
+  assert.equal(out2.moved, true);
+  assert.equal(out2.capturedVictims.length, 2);
+  assert.equal(pawns[0][0].status, 'home');
+  assert.equal(pawns[0][1].status, 'home');
+  assert.equal(stats[1].captures_made, 3);
+  assert.equal(stats[0].times_captured, 3);
+
+  // 3) Seat 0 stacks 4 tokens (2 Pairs) -> 1 attacker from Seat 1 captures 0 tokens!
+  const pawns4 = createInitialPawns();
+  const stats4 = createInitialPlayerStats();
+  for (let i = 0; i < 4; i++) pawns4[0][i] = { status: 'on-path', pos: p0Pos };
+  pawns4[1][0] = { status: 'on-path', pos: p1Pos - 2 };
+  const out4 = executePawnMove(pawns4, stats4, 1, 0, 2, [2, 5], [2, 5]);
+  assert.equal(out4.moved, true);
+  assert.equal(out4.capturedVictims.length, 0);
+  for (let i = 0; i < 4; i++) assert.equal(pawns4[0][i].status, 'on-path');
+});
+
+test('Enemy sitting on Pair: split escape keeps both tokens safe, while combined or left-behind abandonment auto-captures leftover token with ZERO enemy credit/bonus turn', () => {
+  const path0 = getPawnPath(0);
+  const path1 = getPawnPath(1);
+  let p0Pos = -1;
+  let p1Pos = -1;
+  for (let i = 10; i <= 45; i++) {
+    const s0 = path0[i];
+    const match = path1.findIndex((s1, idx) => idx >= 5 && idx < COLORED_PATH_START_POS && s1.arm === s0.arm && s1.c === s0.c && s1.r === s0.r);
+    if (match >= 0) {
+      p0Pos = i;
+      p1Pos = match;
+      break;
+    }
+  }
+  assert.ok(p0Pos >= 10 && p1Pos >= 5);
+
+  const setupStoreContestedPair = (withThirdPawn: boolean) => {
+    useGameStore.getState().startLocalMatch({ aiSeats: [], fillBots: false, timerEnabled: false });
+    const pawns = createInitialPawns();
+    pawns[0][0] = { status: 'on-path', pos: p0Pos };
+    pawns[0][1] = { status: 'on-path', pos: p0Pos };
+    if (withThirdPawn) {
+      pawns[0][2] = { status: 'on-path', pos: p0Pos + 11 };
+    }
+    pawns[1][0] = { status: 'on-path', pos: p1Pos };
+    useGameStore.setState({
+      currentPlayer: 0,
+      hasRolled: true,
+      isRolling: false,
+      dice: [3, 5],
+      movesAvailable: [3, 5],
+      selectedDieIndex: 0,
+      userSelectedDie: false,
+      extraTurnEarned: false,
+      extraTurnReason: null,
+      turnContestedStackNodes: [],
+      pawns,
+      playerStats: createInitialPlayerStats(),
+      prefs: {
+        ...useGameStore.getState().prefs,
+        captureCoachMode: 'off',
+      },
+    });
+  };
+
+  // A) Safe Escape: move pawn 0 by 3 (14->17) then pawn 1 by 5 (14->19) -> BOTH survive!
+  setupStoreContestedPair(false);
+  useGameStore.getState().handleLocalPawnTap(0, 0);
+  assert.equal(useGameStore.getState().pawns[0][0].pos, p0Pos + 3);
+  assert.equal(useGameStore.getState().pawns[0][1].status, 'on-path');
+  assert.equal(useGameStore.getState().turnContestedStackNodes.length, 1);
+
+  useGameStore.getState().handleLocalPawnTap(0, 1);
+  assert.equal(useGameStore.getState().pawns[0][0].status, 'on-path');
+  assert.equal(useGameStore.getState().pawns[0][1].status, 'on-path');
+  assert.equal(useGameStore.getState().pawns[0][1].pos, p0Pos + 5);
+  assert.equal(useGameStore.getState().playerStats[1].captures_made, 0);
+  assert.equal(useGameStore.getState().playerStats[0].times_captured, 0);
+  useGameStore.getState().exitMatchToMenu();
+
+  // B) Combined Abandonment: double-click combined sprint on pawn 0 (8 steps) -> pawn 1 immediately auto-captures home, ZERO credit/bonus turn for Seat 1!
+  setupStoreContestedPair(false);
+  useGameStore.getState().handleLocalCombinedMove(0, 0);
+  const afterCombined = useGameStore.getState();
+  assert.equal(afterCombined.pawns[0][0].status, 'on-path');
+  assert.equal(afterCombined.pawns[0][0].pos, p0Pos + 8);
+  assert.equal(afterCombined.pawns[0][1].status, 'home');
+  assert.equal(afterCombined.pawns[0][1].pos, -1);
+  assert.equal(afterCombined.playerStats[1].captures_made, 0);
+  assert.equal(afterCombined.playerStats[0].times_captured, 0);
+  assert.equal(afterCombined.extraTurnEarned, false);
+  useGameStore.getState().exitMatchToMenu();
+
+  // C) Partial Die + Unrelated 3rd Pawn Abandonment: move pawn 0 by 3, then move pawn 2 by 5 -> pawn 1 left alone under Seat 1 auto-captures!
+  setupStoreContestedPair(true);
+  useGameStore.getState().handleLocalPawnTap(0, 0);
+  assert.equal(useGameStore.getState().pawns[0][1].status, 'on-path'); // still has 5 left
+  useGameStore.getState().handleLocalPawnTap(0, 2);
+  const afterThird = useGameStore.getState();
+  assert.equal(afterThird.pawns[0][0].status, 'on-path');
+  assert.equal(afterThird.pawns[0][2].status, 'on-path');
+  assert.equal(afterThird.pawns[0][1].status, 'home');
+  assert.equal(afterThird.pawns[0][1].pos, -1);
+  assert.equal(afterThird.playerStats[1].captures_made, 0);
+  assert.equal(afterThird.playerStats[0].times_captured, 0);
+  useGameStore.getState().exitMatchToMenu();
+
+  // D) Non-pair single token on same square as enemy (e.g. survived via Save Your Token) is NEVER misclassified as contested pair abandonment
+  const singlePawns = createInitialPawns();
+  singlePawns[0][0] = { status: 'on-path', pos: p0Pos };
+  singlePawns[0][2] = { status: 'on-path', pos: p0Pos + 9 };
+  singlePawns[1][0] = { status: 'on-path', pos: p1Pos };
+  assert.equal(getContestedStackNodeAtPos(singlePawns, 0, p0Pos), null);
+});
+
+test('Single-click NEVER executes combined total (including 3-from-safe-star + inner coloured-path [3, 1] case); only double-click combines', () => {
+  const pawns = createInitialPawns();
+  pawns[0][0] = { status: 'on-path', pos: 57 }; // 3 steps from safe star (pos 60)
+  pawns[0][1] = { status: 'on-path', pos: 65 }; // inside coloured path, can move 1 -> 66
+
+  // Single click on outer pawn 0 with [3, 1] -> plays ONLY single die 3 (never combined 4)
+  const tapOuter = resolvePawnTapMove(pawns, 0, 0, [3, 1], [3, 1], 0, false);
+  assert.deepEqual(tapOuter, { dieIdx: 0, steps: 3 });
+
+  // Single click on inner pawn 1 with die 1 selected (or at pos 67 where 3 overshoots) -> plays ONLY single die 1
+  const tapInnerSelected = resolvePawnTapMove(pawns, 0, 1, [3, 1], [3, 1], 1, true);
+  assert.deepEqual(tapInnerSelected, { dieIdx: 1, steps: 1 });
+  pawns[0][1] = { status: 'on-path', pos: 67 };
+  const tapInnerFallback = resolvePawnTapMove(pawns, 0, 1, [3, 1], [3, 1], 0, false);
+  assert.deepEqual(tapInnerFallback, { dieIdx: 1, steps: 1 });
+
+  // Even when pawn 0 is the lone active pawn with [3, 1], single click strictly picks single die 3, NEVER 'combined'
+  const lonePawns = createInitialPawns();
+  lonePawns[0][0] = { status: 'on-path', pos: 57 };
+  assert.deepEqual(resolvePawnTapMove(lonePawns, 0, 0, [3, 1], [3, 1], 0, false), { dieIdx: 0, steps: 3 });
+  assert.equal(canMovePawn(lonePawns, 0, 0, 4, [3, 1], [3, 1]), true);
+});
+
+test('Compulsory capture quota=2 and mid-turn 2nd-capture attribution (same token, both tokens, 3+ capped at 2, and warning popup)', () => {
+  const path0 = getPawnPath(0);
+  const path1 = getPawnPath(1);
+  const path2 = getPawnPath(2);
+  const isSafe = (sp: { isHome?: boolean; c: number; r: number }) =>
+    Boolean(sp.isHome) || (sp.c === 2 && sp.r === 4) || (sp.c === 0 && sp.r === 3);
+
+  // Find a sequential same-token capture pair (p0 + 3 hits Seat 1, then p0 + 3 + 5 hits Seat 2) AND an independent target C
+  let seqPair: { p0: number; m1: number; m2: number } | null = null;
+  for (let i = 15; i < 42; i++) {
+    const spA = path0[i];
+    const spB = path0[i + 5];
+    if (!spA || !spB || isSafe(spA) || isSafe(spB)) continue;
+    const m1 = path1.findIndex((s) => !s.isHome && s.arm === spA.arm && s.c === spA.c && s.r === spA.r);
+    const m2 = path2.findIndex((s) => !s.isHome && s.arm === spB.arm && s.c === spB.c && s.r === spB.r);
+    if (m1 >= 0 && m2 >= 0) {
+      seqPair = { p0: i, m1, m2 };
+      break;
+    }
+  }
+  assert.ok(seqPair);
+
+  // Find a second square hitC far enough away from seqPair so pawn 1 can also capture on remaining die 5
+  let hitC: { p0: number; m3: number } | null = null;
+  const path3 = getPawnPath(3);
+  for (let i = 15; i < 52; i++) {
+    if (Math.abs(i - seqPair.p0) < 10) continue;
+    const sp = path0[i];
+    if (!sp || isSafe(sp)) continue;
+    const m3 = path3.findIndex((s) => !s.isHome && s.arm === sp.arm && s.c === sp.c && s.r === sp.r);
+    if (m3 >= 0) {
+      hitC = { p0: i, m3 };
+      break;
+    }
+  }
+  assert.ok(hitC);
+
+  // 1) Same token (Token A = pawn 0) with 2 sequential captures [3, 5]
+  {
+    const pawns = createInitialPawns();
+    pawns[0][0] = { status: 'on-path', pos: seqPair.p0 - 3 };
+    pawns[0][2] = { status: 'on-path', pos: 0 }; // decoy pawn 2 out of reach of >=15 targets
+    pawns[1][0] = { status: 'on-path', pos: seqPair.m1 };
+    pawns[2][0] = { status: 'on-path', pos: seqPair.m2 };
+
+    const ob = evaluateCaptureObligation(pawns, 0, [3, 5], [3, 5]);
+    assert.equal(ob.capturableTokens, 2);
+    assert.equal(ob.requiredCaptures, 2);
+    assert.deepEqual(ob.candidatePawns, [0]);
+
+    // Store case 1A: Token A takes BOTH sequential captures -> 0 penalties, earns bonus turn
+    const st0 = useGameStore.getState();
+    useGameStore.setState({
+      players: st0.players.map((p, i) => ({ ...p, isAI: i !== 0, name: i === 0 ? 'SeqTester' : `Bot ${i + 1}` })),
+      prefs: { ...st0.prefs, captureWarningMode: 'off' },
+    });
+    useGameStore.getState().startLocalMatch(false);
+    useGameStore.setState({
+      pawns: pawns.map((r) => r.map((p) => ({ ...p }))),
+      playerStats: createInitialPlayerStats(),
+      currentPlayer: 0,
+      hasRolled: true,
+      isRolling: false,
+      dice: [3, 5],
+      movesAvailable: [3, 5],
+      selectedDieIndex: 0,
+      userSelectedDie: true,
+      extraTurnEarned: false,
+      extraTurnReason: null,
+      turnStartCaptures: [...ob.singleCaptures, ...ob.combinedCaptures],
+      turnRequiredCaptures: ob.requiredCaptures,
+      turnCapturesMade: 0,
+      turnCandidatePawns: ob.candidatePawns,
+      turnMidTurnMissedCandidates: [],
+      turnPendingSecondCapturePawns: [],
+      turnCapturingPawns: [],
+      activeModal: null,
+    });
+    useGameStore.getState().handleLocalPawnTap(0, 0); // capture #1 (die 3)
+    assert.deepEqual(useGameStore.getState().turnPendingSecondCapturePawns, [0]);
+    useGameStore.getState().handleLocalPawnTap(0, 0); // capture #2 (die 5)
+    assert.equal(useGameStore.getState().playerStats[0].penalties, 0);
+    assert.equal(useGameStore.getState().pawns[0][0].status, 'on-path');
+    assert.equal(useGameStore.getState().extraTurnEarned, true);
+
+    // Store case 1B: Token A takes #1 (die 3), then Token C (pawn 2) moves on die 5 (skipping #2) -> Token A ITSELF returns to base and bonus turn cancels!
+    useGameStore.setState({
+      pawns: pawns.map((r) => r.map((p) => ({ ...p }))),
+      playerStats: createInitialPlayerStats(),
+      currentPlayer: 0,
+      hasRolled: true,
+      isRolling: false,
+      dice: [3, 5],
+      movesAvailable: [3, 5],
+      selectedDieIndex: 0,
+      userSelectedDie: true,
+      extraTurnEarned: false,
+      extraTurnReason: null,
+      turnStartCaptures: [...ob.singleCaptures, ...ob.combinedCaptures],
+      turnRequiredCaptures: ob.requiredCaptures,
+      turnCapturesMade: 0,
+      turnCandidatePawns: ob.candidatePawns,
+      turnMidTurnMissedCandidates: [],
+      turnPendingSecondCapturePawns: [],
+      turnCapturingPawns: [],
+      activeModal: null,
+    });
+    useGameStore.getState().handleLocalPawnTap(0, 0); // capture #1 (die 3)
+    assert.deepEqual(useGameStore.getState().turnPendingSecondCapturePawns, [0]);
+    useGameStore.getState().handleLocalPawnTap(0, 2); // moves decoy Token C instead -> Token A skipped #2
+    assert.equal(useGameStore.getState().playerStats[0].penalties, 1);
+    assert.equal(useGameStore.getState().pawns[0][0].status, 'home');
+    assert.equal(useGameStore.getState().pawns[0][2].status, 'on-path');
+    assert.equal(useGameStore.getState().extraTurnEarned, false);
+    useGameStore.getState().exitMatchToMenu();
+  }
+
+  // 2) Both Token A (pawn 0) and Token B (pawn 1) have capture #2 on remaining die 5 after Token A took capture #1, and Token C (pawn 2) moves -> BOTH [0, 1] return to base
+  {
+    const pawns = createInitialPawns();
+    pawns[0][0] = { status: 'on-path', pos: seqPair.p0 - 3 }; // captures Seat 1 on 3, then Seat 2 on 5
+    pawns[0][1] = { status: 'on-path', pos: hitC.p0 - 5 }; // can also capture Seat 3 on remaining die 5
+    pawns[0][2] = { status: 'on-path', pos: 0 }; // decoy pawn 2 out of reach
+    pawns[1][0] = { status: 'on-path', pos: seqPair.m1 };
+    pawns[2][0] = { status: 'on-path', pos: seqPair.m2 };
+    pawns[3][0] = { status: 'on-path', pos: hitC.m3 };
+
+    const ob = evaluateCaptureObligation(pawns, 0, [3, 5], [3, 5]);
+    assert.equal(ob.capturableTokens, 3);
+    assert.equal(ob.requiredCaptures, 2); // 3+ capturable tokens capped at 2
+
+    const after1 = pawns.map((r) => r.map((p) => ({ ...p })));
+    const stats = createInitialPlayerStats();
+    executePawnMove(after1, stats, 0, 0, 3, [3, 5], [3, 5]);
+    const pending2 = evaluateRemainingSecondCaptureCandidates(ob.requiredCaptures, after1, 0, [5], [3, 5], 1);
+    assert.deepEqual(pending2, [0, 1]);
+
+    const penalized = checkCompulsoryCapturePenalties(
+      after1,
+      stats,
+      0,
+      ob.requiredCaptures,
+      1,
+      ob.candidatePawns,
+      [],
+      [0],
+      pending2,
+    );
+    assert.deepEqual(penalized, [0, 1]);
+    assert.equal(after1[0][0].status, 'home');
+    assert.equal(after1[0][1].status, 'home');
+    assert.equal(after1[0][2].status, 'on-path');
+  }
+
+  // 3) Coach warning popup ('coachSkip') still fires when skipping capture #2 after taking capture #1
+  {
+    const st0 = useGameStore.getState();
+    useGameStore.setState({
+      players: st0.players.map((p, i) => ({ ...p, isAI: i !== 0, name: i === 0 ? 'WarnTester' : `Bot ${i + 1}` })),
+      prefs: { ...st0.prefs, captureWarningMode: 'always' },
+    });
+    useGameStore.getState().startLocalMatch(false);
+    const pawns = createInitialPawns();
+    pawns[0][0] = { status: 'on-path', pos: seqPair.p0 - 3 };
+    pawns[0][1] = { status: 'on-path', pos: hitC.p0 - 5 };
+    pawns[0][2] = { status: 'on-path', pos: 2 };
+    pawns[1][0] = { status: 'on-path', pos: seqPair.m1 };
+    pawns[3][0] = { status: 'on-path', pos: hitC.m3 };
+    const ob = evaluateCaptureObligation(pawns, 0, [3, 5], [3, 5]);
+    assert.equal(ob.requiredCaptures, 2);
+
+    useGameStore.setState({
+      pawns,
+      playerStats: createInitialPlayerStats(),
+      currentPlayer: 0,
+      hasRolled: true,
+      isRolling: false,
+      dice: [3, 5],
+      movesAvailable: [3, 5],
+      selectedDieIndex: 0,
+      userSelectedDie: true,
+      turnStartCaptures: [...ob.singleCaptures, ...ob.combinedCaptures],
+      turnRequiredCaptures: ob.requiredCaptures,
+      turnCapturesMade: 0,
+      turnCandidatePawns: ob.candidatePawns,
+      turnMidTurnMissedCandidates: [],
+      turnPendingSecondCapturePawns: [],
+      turnCapturingPawns: [],
+      activeModal: null,
+    });
+    useGameStore.getState().handleLocalPawnTap(0, 0); // captures #1 (die 3)
+    useGameStore.getState().handleLocalPawnTap(0, 2); // attempts non-capturing pawn 2 with remaining die 5
+    assert.equal(useGameStore.getState().activeModal, 'coachSkip');
+    useGameStore.getState().exitMatchToMenu();
+  }
+});
+
+test('5-Way Progress Golden Tests: all base=0, [0,0,0,0]=1, [20,base,base,base]=8, [64,64,64,64]=93, 3 finished+1 base=75', () => {
+  const players = cloneDefaultPlayers();
+  const stats = createInitialPlayerStats();
+
+  // Case 1: all in base -> 0%
+  const pawns = createInitialPawns();
+  assert.equal(getPlayerProgressPercent(pawns, 0).percentage, 0);
+
+  // Case 2: [0, 0, 0, 0] -> 4 / 280 = 1.428% -> rounds to 1%
+  for (let i = 0; i < 4; i++) pawns[0][i] = { status: 'on-path', pos: 0 };
+  assert.equal(getPlayerProgressPercent(pawns, 0).percentage, 1);
+
+  // Case 3: [20, base, base, base] -> 21 / 280 = 7.5% -> rounds to 8%
+  pawns[1][0] = { status: 'on-path', pos: 20 };
+  assert.equal(getPlayerProgressPercent(pawns, 1).percentage, 8);
+
+  // Case 4: [64, 64, 64, 64] -> 260 / 280 = 92.857% -> rounds to 93%
+  for (let i = 0; i < 4; i++) pawns[2][i] = { status: 'on-path', pos: 64 };
+  assert.equal(getPlayerProgressPercent(pawns, 2).percentage, 93);
+
+  // Case 5: three finished, one in base -> 210 / 280 = 75%
+  for (let i = 0; i < 3; i++) pawns[3][i] = { status: 'finished', pos: CENTER_HOME_POS };
+  pawns[3][3] = { status: 'home', pos: -1 };
+  assert.equal(getPlayerProgressPercent(pawns, 3).percentage, 75);
+
+  // Also confirm getPlayerRankings & evaluateRivalryState use exact same shared formula
+  const rankings = getPlayerRankings(pawns, players, stats, 2);
+  const pctBySeat = new Map(rankings.map((r) => [r.seat, r.percentage]));
+  assert.equal(pctBySeat.get(0), 1);
+  assert.equal(pctBySeat.get(1), 8);
+  assert.equal(pctBySeat.get(2), 93);
+  assert.equal(pctBySeat.get(3), 75);
+  assert.equal(pctBySeat.get(4), 0);
+
+  const rivalry = evaluateRivalryState(pawns, -1);
+  assert.equal(rivalry.leaderIdx, 2);
+  assert.equal(rivalry.leaderPct, 93);
+  assert.equal(rivalry.runnerUpPct, 75);
+});
+
+test('5-Seat Staggered Token Stacking: distinct X lanes, auto-shrink, active-seat front priority, same-seat xN badge collapse, and 3D back-token tap resolution', () => {
+  const ss = 40;
+
+  // 1) 5 distinct players on the same Safe Star tile (Seat 3 is currently active & movable)
+  const fiveSeats = [
+    { pIdx: 0, iIdx: 0, isMovable: false, isSettled: true },
+    { pIdx: 1, iIdx: 1, isMovable: false, isSettled: true },
+    { pIdx: 2, iIdx: 0, isMovable: false, isSettled: true },
+    { pIdx: 3, iIdx: 2, isMovable: true, isSettled: true },
+    { pIdx: 4, iIdx: 0, isMovable: false, isSettled: true },
+  ];
+  const layout5 = buildTileStackLayout(fiveSeats, 3, ss);
+  assert.equal(layout5.size, 5);
+
+  const xs = new Set<number>();
+  for (const occ of fiveSeats) {
+    const slot = layout5.get(occupantKey(occ.pIdx, occ.iIdx))!;
+    assert.equal(slot.visible, true);
+    assert.equal(slot.badgeCount, 1);
+    assert.equal(slot.scale, getClusterScaleForCount(5));
+    xs.add(Math.round(slot.offsetX * 100));
+  }
+  // Every token occupies a distinct screen-X lane so front tokens never stand straight in front of back tokens
+  assert.equal(xs.size, 5);
+
+  // Active Seat 3 movable token gets frontmost Slot 0 (+Y)
+  const activeSlot = layout5.get(occupantKey(3, 2))!;
+  assert.equal(activeSlot.slotRank, 0);
+  for (const occ of fiveSeats) {
+    if (occ.pIdx !== 3) {
+      assert.ok(activeSlot.offsetY > layout5.get(occupantKey(occ.pIdx, occ.iIdx))!.offsetY);
+    }
+  }
+
+  // 2) Solo Pair (same seat, 2 tokens alone) stays side-by-side without collapsing into a badge
+  const soloPair = [
+    { pIdx: 0, iIdx: 0, isMovable: true, isSettled: true },
+    { pIdx: 0, iIdx: 1, isMovable: true, isSettled: true },
+  ];
+  const layoutPair = buildTileStackLayout(soloPair, 0, ss);
+  assert.equal(layoutPair.get(occupantKey(0, 0))!.visible, true);
+  assert.equal(layoutPair.get(occupantKey(0, 1))!.visible, true);
+  assert.equal(layoutPair.get(occupantKey(0, 0))!.badgeCount, 1);
+  assert.notEqual(layoutPair.get(occupantKey(0, 0))!.offsetX, layoutPair.get(occupantKey(0, 1))!.offsetX);
+
+  // 3) Overcrowded Safe Star with 5 seats + Seat 0 having a 2-token Pair (6 total pawns) collapses Seat 0 into 1 x2 badge
+  const crowded6 = [
+    { pIdx: 0, iIdx: 0, isMovable: false, isSettled: true },
+    { pIdx: 0, iIdx: 3, isMovable: false, isSettled: true },
+    { pIdx: 1, iIdx: 0, isMovable: false, isSettled: true },
+    { pIdx: 2, iIdx: 0, isMovable: false, isSettled: true },
+    { pIdx: 3, iIdx: 0, isMovable: false, isSettled: true },
+    { pIdx: 4, iIdx: 0, isMovable: true, isSettled: true },
+  ];
+  const layoutCrowded = buildTileStackLayout(crowded6, 4, ss);
+  const s0a = layoutCrowded.get(occupantKey(0, 0))!;
+  const s0b = layoutCrowded.get(occupantKey(0, 3))!;
+  assert.equal(s0a.visible, true);
+  assert.equal(s0a.badgeCount, 2);
+  assert.equal(s0b.visible, false);
+  assert.equal(layoutCrowded.get(occupantKey(4, 0))!.slotRank, 0);
+  assert.equal(layoutCrowded.get(occupantKey(4, 0))!.tileOccupancy, 5);
+
+  // 4) 3D Back-Token Click Resolution: opponent front blocker never steals click from movable back token
+  const pickedBack = pickBestTappedPawn(
+    104,
+    178,
+    [
+      // Tall opponent token standing right in front (+Y)
+      { pIdx: 1, iIdx: 0, x: 100, y: 204, scale: 0.75, isMovable: false, visible: true },
+      // Active player's movable token standing behind (-Y) on the same Safe Star
+      { pIdx: 0, iIdx: 2, x: 106, y: 188, scale: 0.75, isMovable: true, visible: true },
+    ],
+    { pIdx: 1, iIdx: 0 }, // raw Pixi front-most hit was opponent
+  );
+  assert.deepEqual(pickedBack, { pIdx: 0, iIdx: 2 });
+
+  // When two movable tokens exist near tap, closest visual center wins
+  const pickedClosest = pickBestTappedPawn(
+    90,
+    182,
+    [
+      { pIdx: 0, iIdx: 0, x: 112, y: 204, scale: 0.75, isMovable: true, visible: true },
+      { pIdx: 0, iIdx: 1, x: 89, y: 192, scale: 0.75, isMovable: true, visible: true },
+    ],
+    { pIdx: 0, iIdx: 0 },
+  );
+  assert.deepEqual(pickedClosest, { pIdx: 0, iIdx: 1 });
+
+  // 5) 3D Turn Arrow: renders faceted front bevels + extruded side depth walls sorted back-to-front
+  const faces = project3DTurnArrowFaces(0xe74c3c, 0.38, -0.22, 1.15);
+  assert.ok(faces.length >= 10);
+  assert.ok(faces.some((f) => f.isFrontFacet));
+  assert.ok(faces.some((f) => !f.isFrontFacet)); // extruded 3D side walls visible under yaw+pitch
+  for (let i = 1; i < faces.length; i++) {
+    assert.ok(faces[i].depth >= faces[i - 1].depth);
+  }
+  const distinctFills = new Set(faces.map((f) => f.fill));
+  assert.ok(distinctFills.size >= 3);
+});
+
+test('Edge Cases: Complete-Roll vs Compulsory Capture, Bounded [6,6] No-Move Rerolls, Base-6 Remaining-Die, Both Penalty Attribution Paths, and AI Legal-Move Parity', async () => {
+  const path0 = getPawnPath(0);
+  const path1 = getPawnPath(1);
+  const path2 = getPawnPath(2);
+
+  // Helper to locate Seat 1/2 open-track positions matching Seat 0's open square
+  const findEnemyPosAtSeat0Sq = (enemySeat: number, seat0Pos: number): number => {
+    const sq0 = path0[seat0Pos];
+    const ePath = getPawnPath(enemySeat);
+    return ePath.findIndex(
+      (s) => !s.isHome && s.arm === sq0.arm && s.c === sq0.c && s.r === sq0.r,
+    );
+  };
+
+  // 1) Complete-Roll Rule vs Compulsory Capture:
+  // If a capture would leave the other die unplayable, that capture is blocked and creates ZERO obligation or penalty.
+  {
+    const pawns = createInitialPawns();
+    const enemyAt63 = findEnemyPosAtSeat0Sq(1, 63);
+    assert.ok(enemyAt63 >= 0);
+    pawns[0][0] = { status: 'on-path', pos: 62 }; // 1 step captures Seat 1 at pos 63
+    pawns[0][1] = { status: 'finished', pos: CENTER_HOME_POS };
+    pawns[0][2] = { status: 'finished', pos: CENTER_HOME_POS };
+    pawns[0][3] = { status: 'finished', pos: CENTER_HOME_POS };
+    pawns[1][0] = { status: 'on-path', pos: enemyAt63 };
+
+    // A) With valid [1, 6], 62->63 captures AND remaining 6 reaches 69 (playable) -> obligation = 1
+    const obPlayable = evaluateCaptureObligation(pawns, 0, [1, 6], [1, 6]);
+    assert.equal(obPlayable.requiredCaptures, 1);
+    assert.equal(canMovePawn(pawns, 0, 0, 1, [1, 6], [1, 6]), true);
+
+    // B) If the other die cannot be legally played after that capture (simulated unplayable second die 7),
+    // Complete-Roll blocks the capture cleanly -> ZERO capture obligation, ZERO candidates, ZERO penalties!
+    assert.equal(canMovePawn(pawns, 0, 0, 1, [1, 7], [1, 7]), false);
+    const obBlocked = evaluateCaptureObligation(pawns, 0, [1, 7], [1, 7]);
+    assert.equal(obBlocked.requiredCaptures, 0);
+    assert.equal(obBlocked.capturableTokens, 0);
+    assert.deepEqual(obBlocked.singleCaptures, []);
+    assert.deepEqual(obBlocked.candidatePawns, []);
+
+    const stats = createInitialPlayerStats();
+    const penalized = checkCompulsoryCapturePenalties(
+      pawns,
+      stats,
+      0,
+      obBlocked.requiredCaptures,
+      0,
+      obBlocked.candidatePawns,
+    );
+    assert.deepEqual(penalized, []);
+    assert.equal(stats[0].penalties, 0);
+  }
+
+  // 2) [6, 6] with no legal move still gives another roll, and caps cleanly at MAX_NO_MOVE_DOUBLE6_REROLLS (no infinite loop)
+  {
+    const pawns = createInitialPawns();
+    pawns[0][0] = { status: 'on-path', pos: 67 }; // needs 2 to Gul; 6 overshoots 70
+    pawns[0][1] = { status: 'finished', pos: CENTER_HOME_POS };
+    pawns[0][2] = { status: 'finished', pos: CENTER_HOME_POS };
+    pawns[0][3] = { status: 'finished', pos: CENTER_HOME_POS };
+
+    // Roll 1: no moves on [6, 6], grants another roll (streak = 1)
+    const r1 = evaluateTurnRollOutcome(pawns, 0, [6, 6], 0);
+    assert.equal(r1.hasMoves, false);
+    assert.deepEqual(r1.movesAvailable, []);
+    assert.equal(r1.extraTurnEarned, true);
+    assert.equal(r1.extraTurnReason, 'double6');
+    assert.equal(r1.nextNoMoveDouble6Streak, 1);
+    assert.equal(r1.cappedDouble6Loop, false);
+
+    // Roll 2: still no moves on [6, 6], grants another roll (streak = 2)
+    const r2 = evaluateTurnRollOutcome(pawns, 0, [6, 6], r1.nextNoMoveDouble6Streak);
+    assert.equal(r2.hasMoves, false);
+    assert.equal(r2.extraTurnEarned, true);
+    assert.equal(r2.nextNoMoveDouble6Streak, 2);
+    assert.equal(r2.cappedDouble6Loop, false);
+
+    // Roll 3 (= MAX_NO_MOVE_DOUBLE6_REROLLS): cap reached -> extraTurnEarned becomes false so turn advances!
+    assert.equal(MAX_NO_MOVE_DOUBLE6_REROLLS, 3);
+    const r3 = evaluateTurnRollOutcome(pawns, 0, [6, 6], r2.nextNoMoveDouble6Streak);
+    assert.equal(r3.hasMoves, false);
+    assert.equal(r3.cappedDouble6Loop, true);
+    assert.equal(r3.extraTurnEarned, false);
+    assert.equal(r3.extraTurnReason, null);
+    assert.equal(r3.nextNoMoveDouble6Streak, 0);
+
+    // Also verify end-to-end inside client Zustand store (rollLocalDice -> turn stays 0 twice, then passes to Seat 1 on 3rd!)
+    const waitUntil = async (pred: () => boolean, timeoutMs = 4500) => {
+      const start = Date.now();
+      while (!pred()) {
+        if (Date.now() - start > timeoutMs) {
+          throw new Error(`waitUntil timed out after ${timeoutMs}ms`);
+        }
+        await new Promise((r) => setTimeout(r, 25));
+      }
+    };
+    const origRandom = Math.random;
+    Math.random = () => 0.99; // forces [6, 6]
+    try {
+      const st0 = useGameStore.getState();
+      useGameStore.setState({
+        players: st0.players.map((p, i) => ({
+          ...p,
+          isAI: false,
+          name: `P${i + 1}`,
+        })),
+        prefs: { ...st0.prefs, turnTimerEnabled: false },
+      });
+      useGameStore.getState().startLocalMatch(false);
+      useGameStore.setState({
+        pawns: pawns.map((row) => row.map((p) => ({ ...p }))),
+        currentPlayer: 0,
+        noMoveDouble6Streak: 0,
+      });
+
+      // Trigger 1st & 2nd [6, 6] no-move rolls -> Seat 0 keeps turn
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        useGameStore.getState().rollLocalDice(false, false);
+        await waitUntil(() => useGameStore.getState().hasRolled && !useGameStore.getState().isRolling);
+        assert.equal(useGameStore.getState().movesAvailable.length, 0);
+        assert.equal(useGameStore.getState().extraTurnEarned, true);
+        assert.equal(useGameStore.getState().noMoveDouble6Streak, attempt);
+        await waitUntil(() => !useGameStore.getState().hasRolled);
+        assert.equal(useGameStore.getState().currentPlayer, 0);
+      }
+
+      // 3rd consecutive [6, 6] no-move roll -> cap stops infinite loop and advances turn to Seat 1!
+      useGameStore.getState().rollLocalDice(false, false);
+      await waitUntil(() => useGameStore.getState().hasRolled && !useGameStore.getState().isRolling);
+      assert.equal(useGameStore.getState().extraTurnEarned, false);
+      assert.equal(useGameStore.getState().noMoveDouble6Streak, 0);
+      await waitUntil(() => useGameStore.getState().currentPlayer === 1 && !useGameStore.getState().hasRolled);
+      useGameStore.getState().exitMatchToMenu();
+    } finally {
+      Math.random = origRandom;
+    }
+  }
+
+  // 3) Base tokens on a 6 count as a legal play for the "remaining die" check
+  {
+    const pawns = createInitialPawns();
+    pawns[0][0] = { status: 'on-path', pos: 68 }; // needs 1 to Gul
+    pawns[0][1] = { status: 'home', pos: -1 };    // Base token can deploy on 6!
+    pawns[0][2] = { status: 'finished', pos: CENTER_HOME_POS };
+    pawns[0][3] = { status: 'finished', pos: CENTER_HOME_POS };
+
+    // On [1, 6]: Pawn 0 CAN legally enter 69 on 1 because Base Pawn 1 legally deploys on remaining 6!
+    assert.equal(canMovePawn(pawns, 0, 0, 1, [1, 6], [1, 6]), true);
+    // Deploying Base Pawn 1 on 6 FIRST is also legal because Pawn 0 (pos 68) or Pawn 1 (pos 0) can play remaining 1
+    assert.equal(canMovePawn(pawns, 0, 1, 6, [1, 6], [1, 6]), true);
+    // Contrast with [1, 5]: Base Pawn 1 CANNOT use 5 -> Pawn 0 moving 1 leaves 5 unplayable -> blocked!
+    assert.equal(canMovePawn(pawns, 0, 0, 1, [1, 5], [1, 5]), false);
+    assert.equal(canAnyPawnMove(pawns, 0, [1, 5], [1, 5]), false);
+
+    // And when Pawn 0 is at pos 63 (outside colored path), entering 65 on 2 with [2, 6] is legal ONLY because Base Pawn 1 takes the 6
+    pawns[0][0] = { status: 'on-path', pos: 63 };
+    assert.equal(canMovePawn(pawns, 0, 0, 2, [2, 6], [2, 6]), true);
+    assert.equal(canMovePawn(pawns, 0, 0, 2, [2, 5], [2, 5]), false);
+  }
+
+  // 4) Penalty Attribution:
+  //    Case A: Token that took capture #1 and skipped its own #2 goes back.
+  //    Case B: Token that ONLY took #1 stays; the different token that skipped #2 goes back.
+  {
+    // Find open non-safe sequential chain: Token A captures on 3, then captures on 5
+    let seqA = -1;
+    let seqM1 = -1;
+    let seqM2 = -1;
+    for (let pos = 10; pos < 52; pos++) {
+      const s1 = path0[pos + 3];
+      const s2 = path0[pos + 8];
+      if (!s1 || !s2 || isSafeSpace(s1) || isSafeSpace(s2)) continue;
+      const m1 = path1.findIndex((s) => !s.isHome && s.arm === s1.arm && s.c === s1.c && s.r === s1.r);
+      const m2 = path2.findIndex((s) => !s.isHome && s.arm === s2.arm && s.c === s2.c && s.r === s2.r);
+      if (m1 >= 0 && m2 >= 0) {
+        seqA = pos;
+        seqM1 = m1;
+        seqM2 = m2;
+        break;
+      }
+    }
+    assert.ok(seqA >= 10 && seqM1 >= 0 && seqM2 >= 0);
+
+    // Case A: Token A (pawn 0) takes #1, skips its own #2 by moving decoy Token C (pawn 2) -> Token A goes back
+    {
+      const pawns = createInitialPawns();
+      const stats = createInitialPlayerStats();
+      pawns[0][0] = { status: 'on-path', pos: seqA };
+      pawns[0][2] = { status: 'on-path', pos: 0 };
+      pawns[1][0] = { status: 'on-path', pos: seqM1 };
+      pawns[2][0] = { status: 'on-path', pos: seqM2 };
+
+      const ob = evaluateCaptureObligation(pawns, 0, [3, 5], [3, 5]);
+      assert.equal(ob.requiredCaptures, 2);
+
+      const out1 = executePawnMove(pawns, stats, 0, 0, 3, [3, 5], [3, 5]);
+      assert.equal(out1.capturedVictims.length, 1);
+      const midA = resolveMidTurnCaptureUpdate(
+        pawns,
+        0,
+        [5],
+        [3, 5],
+        ob.requiredCaptures,
+        1,
+        ob.candidatePawns,
+        [],
+        ob.singleCaptures,
+      );
+      assert.deepEqual(midA.pendingSecondCapturePawns, [0]);
+
+      // Skip capture #2 by moving decoy Token C on remaining 5
+      executePawnMove(pawns, stats, 0, 2, 5, [3, 5], [5]);
+      const penalizedA = checkCompulsoryCapturePenalties(
+        pawns,
+        stats,
+        0,
+        midA.requiredCaptures,
+        1,
+        midA.candidatePawns,
+        midA.midTurnMissedCandidates,
+        [0],
+        midA.pendingSecondCapturePawns,
+      );
+      assert.deepEqual(penalizedA, [0]);
+      assert.equal(pawns[0][0].status, 'home'); // Self-skipping Token A sent back
+      assert.equal(pawns[0][2].status, 'on-path'); // Decoy Token C stays
+    }
+
+    // Case B: Token A (pawn 0) ONLY takes #1 (has NO #2); Token B (pawn 1) has #2; decoy Token C moves -> Token A STAYS, Token B goes back
+    {
+      // Find separate pos for Token A (capture on 3 only, +5 is safe/empty) and Token B (capture on 5)
+      let posAOnly = -1;
+      let mA = -1;
+      let posBOnly = -1;
+      let mB = -1;
+      for (let pos = 10; pos < 52; pos++) {
+        const s1 = path0[pos + 3];
+        const sAfter = path0[pos + 8];
+        if (!s1 || isSafeSpace(s1) || !sAfter) continue;
+        const m1 = path1.findIndex((s) => !s.isHome && s.arm === s1.arm && s.c === s1.c && s.r === s1.r);
+        if (m1 >= 0 && isSafeSpace(sAfter)) {
+          posAOnly = pos;
+          mA = m1;
+          break;
+        }
+      }
+      if (posAOnly < 0) {
+        // Fallback: any open pos where +8 doesn't hold an enemy
+        posAOnly = seqA;
+        mA = seqM1;
+      }
+      for (let pos = 5; pos < 52; pos++) {
+        if (Math.abs(pos - posAOnly) <= 10) continue;
+        const sb = path0[pos + 5];
+        if (!sb || isSafeSpace(sb)) continue;
+        const mb = path2.findIndex((s) => !s.isHome && s.arm === sb.arm && s.c === sb.c && s.r === sb.r);
+        if (mb >= 0) {
+          posBOnly = pos;
+          mB = mb;
+          break;
+        }
+      }
+      assert.ok(posAOnly >= 0 && mA >= 0 && posBOnly >= 0 && mB >= 0);
+
+      const pawns = createInitialPawns();
+      const stats = createInitialPlayerStats();
+      pawns[0][0] = { status: 'on-path', pos: posAOnly }; // Token A: captures Seat 1 on 3 ONLY (no enemy at +8)
+      pawns[0][1] = { status: 'on-path', pos: posBOnly }; // Token B: captures Seat 2 on 5
+      pawns[0][2] = { status: 'on-path', pos: 0 };        // Decoy Token C
+      pawns[1][0] = { status: 'on-path', pos: mA };
+      pawns[2][0] = { status: 'on-path', pos: mB };
+
+      const ob = evaluateCaptureObligation(pawns, 0, [3, 5], [3, 5]);
+      assert.equal(ob.requiredCaptures, 2);
+
+      const out1 = executePawnMove(pawns, stats, 0, 0, 3, [3, 5], [3, 5]);
+      assert.equal(out1.capturedVictims.length, 1);
+
+      const midB = resolveMidTurnCaptureUpdate(
+        pawns,
+        0,
+        [5],
+        [3, 5],
+        ob.requiredCaptures,
+        1,
+        ob.candidatePawns,
+        [],
+        ob.singleCaptures,
+      );
+      assert.deepEqual(midB.pendingSecondCapturePawns, [1]); // Only Token B owes capture #2
+
+      // Player skips Token B's capture #2 by moving decoy Token C
+      executePawnMove(pawns, stats, 0, 2, 5, [3, 5], [5]);
+      const penalizedB = checkCompulsoryCapturePenalties(
+        pawns,
+        stats,
+        0,
+        midB.requiredCaptures,
+        1,
+        midB.candidatePawns,
+        midB.midTurnMissedCandidates,
+        [0],
+        midB.pendingSecondCapturePawns,
+      );
+      assert.deepEqual(penalizedB, [1]);
+      assert.equal(pawns[0][0].status, 'on-path'); // Token A (only took #1) STAYS!
+      assert.equal(pawns[0][1].status, 'home');    // Token B (skipped #2) goes back to base!
+    }
+  }
+
+  // 5) AI uses the exact same getLegalMoves list across varied & edge-case states
+  {
+    const testBoards: Array<{ pawns: ReturnType<typeof createInitialPawns>; dice: [number, number]; moves: number[] }> = [];
+    // All-home without 6 -> empty legal moves
+    testBoards.push({ pawns: createInitialPawns(), dice: [3, 4], moves: [3, 4] });
+    // All-home with 6 -> deploy + move
+    testBoards.push({ pawns: createInitialPawns(), dice: [6, 4], moves: [6, 4] });
+    // Trapped in colored stretch (no legal moves)
+    {
+      const p = createInitialPawns();
+      p[0][0] = { status: 'on-path', pos: 67 };
+      p[0][1] = { status: 'on-path', pos: 68 };
+      p[0][2] = { status: 'finished', pos: CENTER_HOME_POS };
+      p[0][3] = { status: 'finished', pos: CENTER_HOME_POS };
+      testBoards.push({ pawns: p, dice: [5, 3], moves: [5, 3] });
+      testBoards.push({ pawns: p, dice: [6, 6], moves: [6, 6] });
+    }
+    // 25 seeded mixed mid-game states with opponents, captures, pairs, colored runners
+    const rng = createSeededRng(20261210);
+    for (let s = 0; s < 25; s++) {
+      const p = createInitialPawns();
+      for (let seat = 0; seat < 5; seat++) {
+        for (let k = 0; k < 4; k++) {
+          const r = rng();
+          if (r < 0.25) p[seat][k] = { status: 'home', pos: -1 };
+          else if (r < 0.45) p[seat][k] = { status: 'finished', pos: CENTER_HOME_POS };
+          else p[seat][k] = { status: 'on-path', pos: Math.floor(rng() * 68) };
+        }
+      }
+      const d1 = 1 + Math.floor(rng() * 6);
+      const d2 = 1 + Math.floor(rng() * 6);
+      testBoards.push({ pawns: p, dice: [d1, d2], moves: s % 5 === 0 ? [d2] : [d1, d2] });
+    }
+
+    for (const tc of testBoards) {
+      const legal = getLegalMoves(tc.pawns, 0, tc.moves, tc.dice);
+      const aiRes = pickBestAIMove(tc.pawns, 0, tc.moves, tc.dice);
+      if (legal.length === 0) {
+        assert.equal(aiRes.move, null);
+      } else {
+        assert.ok(aiRes.move !== null);
+        assert.ok(
+          legal.some(
+            (lm) =>
+              lm.pawnIdx === aiRes.move!.pawnIdx &&
+              lm.dieIdx === aiRes.move!.dieIdx &&
+              lm.steps === aiRes.move!.steps,
+          ),
+        );
+      }
+    }
+  }
+});
+
+test('Lone active token ALWAYS prompts Gul or Pass (including [1,1] single-click splits and [1,6] with Base), EXCEPT when Gul wins the match (3 already finished)', () => {
+  // 1) Pure rules check:
+  //    a) 1 active + 0 finished (3 home) -> prompts on both combined and single die
+  const pLone0 = createInitialPawns();
+  pLone0[0][0] = { status: 'on-path', pos: 68 };
+  assert.equal(shouldPromptGulChoice(pLone0, 0, 1, 0, [1, 1]), true);
+  assert.equal(shouldPromptGulChoice(pLone0, 0, 2, 'combined', [1, 1]), true);
+
+  //    b) 1 active + 2 finished + 1 home -> still NOT winning -> prompts Gul/Pass
+  const pLone2 = createInitialPawns();
+  pLone2[0][0] = { status: 'finished', pos: CENTER_HOME_POS };
+  pLone2[0][1] = { status: 'finished', pos: CENTER_HOME_POS };
+  pLone2[0][2] = { status: 'on-path', pos: 68 };
+  assert.equal(shouldPromptGulChoice(pLone2, 0, 1, 0, [1, 1]), true);
+
+  //    c) 1 active + 3 finished -> THIS Gul wins the match -> NEVER prompts Gul/Pass!
+  const pWin = createInitialPawns();
+  pWin[0][0] = { status: 'finished', pos: CENTER_HOME_POS };
+  pWin[0][1] = { status: 'finished', pos: CENTER_HOME_POS };
+  pWin[0][2] = { status: 'finished', pos: CENTER_HOME_POS };
+  pWin[0][3] = { status: 'on-path', pos: 60 };
+  assert.equal(shouldPromptGulChoice(pWin, 0, 9, 'combined', [5, 4]), false);
+  pWin[0][3] = { status: 'on-path', pos: 68 };
+  assert.equal(shouldPromptGulChoice(pWin, 0, 1, 0, [1, 1]), false);
+
+  // 2) Store flow: Lone token at pos 67 rolls [1, 1] -> single-tap 1 (67->68), single-tap 1 (68->69) -> opens 'gulPass'!
+  const st0 = useGameStore.getState();
+  useGameStore.setState({
+    players: st0.players.map((p, i) => ({ ...p, isAI: false, name: `P${i + 1}` })),
+    prefs: { ...st0.prefs, turnTimerEnabled: false },
+  });
+  useGameStore.getState().startLocalMatch(false);
+  const b1 = createInitialPawns();
+  b1[0][0] = { status: 'on-path', pos: 67 };
+  b1[0][1] = { status: 'finished', pos: CENTER_HOME_POS };
+  useGameStore.setState({
+    pawns: b1,
+    currentPlayer: 0,
+    hasRolled: true,
+    isRolling: false,
+    dice: [1, 1],
+    movesAvailable: [1, 1],
+    selectedDieIndex: 0,
+    activeModal: null,
+    pendingGulMove: null,
+  });
+
+  useGameStore.getState().handleLocalPawnTap(0, 0); // 67 -> 68
+  assert.equal(useGameStore.getState().pawns[0][0].pos, 68);
+  assert.deepEqual(useGameStore.getState().movesAvailable, [1]);
+  assert.equal(useGameStore.getState().activeModal, null);
+
+  useGameStore.getState().handleLocalPawnTap(0, 0); // 68 -> 69 tries Gul -> prompts 'gulPass'!
+  assert.equal(useGameStore.getState().activeModal, 'gulPass');
+  assert.equal(useGameStore.getState().pawns[0][0].pos, 68);
+
+  // Choosing PASS keeps token safely at pos 68 and clears pending move
+  useGameStore.getState().confirmGulChoice('pass');
+  assert.equal(useGameStore.getState().activeModal, null);
+  assert.equal(useGameStore.getState().pawns[0][0].pos, 68);
+  assert.equal(useGameStore.getState().pawns[0][0].status, 'on-path');
+
+  // 3) Store flow: 3 finished + 1 lone token at pos 60 -> double-click [5, 4] (9 steps -> 69) skips Gul/Pass and wins immediately!
+  const bWin = createInitialPawns();
+  bWin[0][0] = { status: 'finished', pos: CENTER_HOME_POS };
+  bWin[0][1] = { status: 'finished', pos: CENTER_HOME_POS };
+  bWin[0][2] = { status: 'finished', pos: CENTER_HOME_POS };
+  bWin[0][3] = { status: 'on-path', pos: 60 };
+  useGameStore.setState({
+    pawns: bWin,
+    currentPlayer: 0,
+    hasRolled: true,
+    isRolling: false,
+    dice: [5, 4],
+    movesAvailable: [5, 4],
+    selectedDieIndex: 0,
+    activeModal: null,
+    pendingGulMove: null,
+    matchOver: false,
+    winner: null,
+  });
+  useGameStore.getState().handleLocalCombinedMove(0, 3); // 60 + 9 -> 69 (4th winning token!)
+  assert.equal(useGameStore.getState().pendingGulMove, null);
+  assert.equal(useGameStore.getState().matchOver, true);
+  assert.equal(useGameStore.getState().winner, 0);
+  useGameStore.getState().exitMatchToMenu();
+});
+
+
+
+
+
 
 
 

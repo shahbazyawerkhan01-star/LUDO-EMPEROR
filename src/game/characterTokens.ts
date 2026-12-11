@@ -18,7 +18,11 @@ import {
 export type { AnimalArchetypeId } from './animalTokens';
 export { ANIMAL_TOKENS, drawAnimalGroundAura } from './animalTokens';
 export type { MarvelHeroArchetypeId } from './marvelTokens';
-export { MARVEL_HERO_TOKENS, drawMarvelHeroGroundAura } from './marvelTokens';
+export {
+  COSMIC_GUARDIAN_TOKENS,
+  MARVEL_HERO_TOKENS,
+  drawMarvelHeroGroundAura,
+} from './marvelTokens';
 
 export type CharacterArchetypeId = Exclude<
   TokenStyleId,
@@ -45,6 +49,8 @@ export function isAnimalCharacter(id: CharacterArchetypeId | TokenStyleId | null
 export function isMarvelHeroCharacter(id: CharacterArchetypeId | TokenStyleId | null | undefined): id is MarvelHeroArchetypeId {
   return typeof id === 'string' && id.startsWith('hero_') && id !== 'hero_mix' && id !== 'hero_mix_4';
 }
+
+export const isCosmicGuardianCharacter = isMarvelHeroCharacter;
 
 export function getTokenLocomotionMode(
   charId: CharacterArchetypeId | null | undefined,
@@ -164,20 +170,20 @@ export const TOKEN_STYLE_OPTIONS: Array<{
 }> = [
   {
     value: 'default',
-    label: '♟️ Default (Classic Pawns)',
+    label: '♟️ Default (Classic Tokens)',
     desc: 'Classic polished 3D tokens & original board SFX.',
     group: 'classic',
   },
   {
     value: 'hero_mix',
-    label: '🦸 5-Player Marvel Heroes Mix Pack',
-    desc: 'All 5 seats become iconic Marvel Heroes (Iron Man, Spider-Man, Cap, Thor & Hulk) with powers & VFX.',
+    label: '🦸 5-Player Cosmic Guardians Mix Pack',
+    desc: 'All 5 seats become original Cosmic Guardians (Sky Blazer, Neon Acrobat, Aegis Knight, Storm Titan & Jade Colossus) with powers & VFX.',
     group: 'marvel',
   },
   {
     value: 'hero_mix_4',
-    label: '🦸 4-Player Marvel Heroes Mix Pack',
-    desc: 'Iron Man, Spider-Man, Captain America & Thor 4-hero squad (seat 5 cycles cleanly on 5-Way boards).',
+    label: '🦸 4-Player Cosmic Guardians Mix Pack',
+    desc: 'Sky Blazer, Neon Acrobat, Aegis Knight & Storm Titan 4-guardian squad (seat 5 cycles cleanly on 5-Way boards).',
     group: 'marvel',
   },
   ...MARVEL_HERO_TOKENS.map((h) => ({
@@ -188,8 +194,8 @@ export const TOKEN_STYLE_OPTIONS: Array<{
   })),
   {
     value: 'squad_mix',
-    label: '🌟 5-Player Heroes Mix Pack',
-    desc: 'Each of the 5 seats gets a unique 3D hero pose & matched SFX.',
+    label: '🌟 5-Player 3D Champions Mix Pack',
+    desc: 'Each of the 5 seats gets a unique 3D champion pose & matched SFX.',
     group: 'humans',
   },
   ...HUMAN_CHARACTER_TOKENS.map((c) => ({
